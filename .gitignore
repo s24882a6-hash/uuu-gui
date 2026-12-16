@@ -6,3 +6,4 @@ dist/
 .qt/
 .cache/
 compile_commands.json
+.DS_Store

@@ -4,6 +4,7 @@
 #include "deviceitemwidget.h"
 #include "settingsdialog.h"
 #include "apppaths.h"
+#include "firmwarefileswidget.h"
 
 #include <QApplication>
 #include <QEvent>
@@ -25,7 +26,6 @@
 #include <QScrollArea>
 #include <QSettings>
 #include <QSplitter>
-#include <QTextEdit>
 
 #include <QStatusBar>
 #include <QVBoxLayout>
@@ -244,21 +244,8 @@ QWidget* MainWindow::makePresetsPanel()
     m_presetCombo = new QComboBox(group);
     layout->addWidget(m_presetCombo);
 
-    m_presetFilesLbl = new QTextEdit(group);
-    m_presetFilesLbl->setReadOnly(true);
-    m_presetFilesLbl->setFrameShape(QFrame::NoFrame);
-    m_presetFilesLbl->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    m_presetFilesLbl->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    m_presetFilesLbl->setWordWrapMode(QTextOption::WrapAnywhere);
-    m_presetFilesLbl->setAttribute(Qt::WA_TransparentForMouseEvents);
-    m_presetFilesLbl->setStyleSheet("background: transparent; color: gray;");
-    {
-        QFont f = m_presetFilesLbl->font();
-        f.setPointSize(qMax(f.pointSize() - 2, 7));
-        m_presetFilesLbl->setFont(f);
-        m_presetFilesLbl->setFixedHeight(QFontMetrics(f).lineSpacing() * 6 + 10);
-    }
-    layout->addWidget(m_presetFilesLbl);
+    m_presetFiles = new FirmwareFilesWidget(group);
+    layout->addWidget(m_presetFiles);
 
     layout->addStretch();
 
@@ -390,34 +377,7 @@ void MainWindow::refreshPresetList(const QString& selectId)
 
 void MainWindow::updatePresetFilesLabel()
 {
-    FirmwarePreset* p = selectedPreset();
-    if (!p) {
-        m_presetFilesLbl->setPlainText({});
-        return;
-    }
-    QStringList lines;
-    auto addFile = [&lines](const QString& label, const QString& path) {
-        const QFileInfo file(path);
-        QString line = (label + file.fileName()).toHtmlEscaped();
-        if (!file.isFile())
-            line = "<span style=\"color: red;\">" + line + "</span>";
-        lines << line;
-    };
-    switch (p->type) {
-    case FirmwarePreset::Type::SimpleBin:
-        addFile("bin: ", p->binPath);
-        break;
-    case FirmwarePreset::Type::EmmcAll:
-        addFile("bootloader: ", p->binPath);
-        addFile("wic: ", p->wicPath);
-        break;
-    case FirmwarePreset::Type::EmmcAll4G:
-        addFile("bin: ", p->bin4gPath);
-        addFile("bootloader: ", p->binPath);
-        addFile("wic: ", p->wicPath);
-        break;
-    }
-    m_presetFilesLbl->setHtml(lines.join("<br>"));
+    m_presetFiles->setPreset(selectedPreset());
 }
 
 void MainWindow::addPreset()

@@ -30,7 +30,7 @@ jobs:
 
       - name: Build AppImage
         run: |
-          rsvg-convert -w 256 -h 256 icons/UUUFlashTool.svg -o UUUFlashTool.png
+          cp icons/png/256.png UUUFlashTool.png
           wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
           wget -q https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage
           wget -q https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage
@@ -66,7 +66,7 @@ jobs:
           cp -r AppDir/usr/lib/.          deb/opt/uuu-gui/lib/
           [ -d AppDir/usr/plugins ] && cp -r AppDir/usr/plugins/. deb/opt/uuu-gui/plugins/
           cp UUUFlashTool.desktop deb/usr/share/applications/
-          cp UUUFlashTool.png     deb/usr/share/icons/hicolor/256x256/apps/UUUFlashTool.png
+          cp -R AppDir/usr/share/icons/hicolor/. deb/usr/share/icons/hicolor/
           printf '#!/bin/sh\nexport LD_LIBRARY_PATH=/opt/uuu-gui/lib:$LD_LIBRARY_PATH\nexport QT_PLUGIN_PATH=/opt/uuu-gui/plugins\nexec /opt/uuu-gui/bin/UUUFlashTool "$@"\n' \
             > deb/usr/local/bin/UUUFlashTool
           chmod +x deb/usr/local/bin/UUUFlashTool
@@ -121,7 +121,7 @@ jobs:
 
       - name: Build AppImage
         run: |
-          rsvg-convert -w 256 -h 256 icons/UUUFlashTool.svg -o UUUFlashTool.png
+          cp icons/png/256.png UUUFlashTool.png
           wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-aarch64.AppImage
           wget -q https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-aarch64.AppImage
           wget -q https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-aarch64.AppImage
@@ -157,7 +157,7 @@ jobs:
           cp -r AppDir/usr/lib/.          deb/opt/uuu-gui/lib/
           [ -d AppDir/usr/plugins ] && cp -r AppDir/usr/plugins/. deb/opt/uuu-gui/plugins/
           cp UUUFlashTool.desktop deb/usr/share/applications/
-          cp UUUFlashTool.png     deb/usr/share/icons/hicolor/256x256/apps/UUUFlashTool.png
+          cp -R AppDir/usr/share/icons/hicolor/. deb/usr/share/icons/hicolor/
           printf '#!/bin/sh\nexport LD_LIBRARY_PATH=/opt/uuu-gui/lib:$LD_LIBRARY_PATH\nexport QT_PLUGIN_PATH=/opt/uuu-gui/plugins\nexec /opt/uuu-gui/bin/UUUFlashTool "$@"\n' \
             > deb/usr/local/bin/UUUFlashTool
           chmod +x deb/usr/local/bin/UUUFlashTool
@@ -205,17 +205,7 @@ jobs:
         run: brew install libusb zstd tinyxml2 bzip2 openssl@3 pkg-config librsvg
 
       - name: Generate macOS icon
-        run: |
-          # Use the safe-area variant (squircle + transparent margins) so the
-          # Dock icon matches the macOS style.
-          mkdir -p UUUFlashTool.iconset
-          gen() { rsvg-convert -w "$1" -h "$1" icons/UUUFlashTool-macos.svg -o "UUUFlashTool.iconset/$2"; }
-          gen 16  icon_16x16.png;    gen 32   icon_16x16@2x.png
-          gen 32  icon_32x32.png;    gen 64   icon_32x32@2x.png
-          gen 128 icon_128x128.png;  gen 256  icon_128x128@2x.png
-          gen 256 icon_256x256.png;  gen 512  icon_256x256@2x.png
-          gen 512 icon_512x512.png;  gen 1024 icon_512x512@2x.png
-          iconutil -c icns UUUFlashTool.iconset -o icons/UUUFlashTool.icns
+        run: sh icons/generate.sh --macos-only
 
       - name: Build
         run: |

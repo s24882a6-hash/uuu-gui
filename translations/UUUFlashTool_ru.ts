@@ -507,4 +507,27 @@ Increase to 5–10 if device doesn&apos;t re-enumerate in time.</source>
         <translation>Выбрать папку для логов</translation>
     </message>
 </context>
+<context>
+    <name>FirmwareFilesWidget</name>
+    <message>
+        <source>USB boot image</source>
+        <translation>Загрузочный образ USB</translation>
+    </message>
+    <message>
+        <source>Boot image</source>
+        <translation>Загрузочный образ</translation>
+    </message>
+    <message>
+        <source>Bootloader</source>
+        <translation>Загрузчик</translation>
+    </message>
+    <message>
+        <source>System image</source>
+        <translation>Образ системы</translation>
+    </message>
+    <message>
+        <source>Not specified</source>
+        <translation>Не указан</translation>
+    </message>
+</context>
 </TS>

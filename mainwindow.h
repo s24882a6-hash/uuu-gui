@@ -9,7 +9,7 @@ class QGroupBox;
 class QComboBox;
 class QCheckBox;
 class QSplitter;
-class QTextEdit;
+class FirmwareFilesWidget;
 class QLabel;
 class QPushButton;
 class QScrollArea;
@@ -100,7 +100,7 @@ private:
     QGroupBox*   m_groupPresets     = nullptr;
     QGroupBox*   m_groupDevices     = nullptr;
     QComboBox*   m_presetCombo      = nullptr;
-    QTextEdit*   m_presetFilesLbl   = nullptr;
+    FirmwareFilesWidget* m_presetFiles = nullptr;
     QPushButton* m_btnAdd           = nullptr;
     QPushButton* m_btnEdit          = nullptr;
     QPushButton* m_btnDelete        = nullptr;

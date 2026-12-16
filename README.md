@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="icons/UUUFlashTool.svg" width="96" height="96" alt="uuu-gui logo"/>
+  <img src="icons/png/256.png" width="96" height="96" alt="uuu-gui logo"/>
   <h1>uuu-gui</h1>
   <p>A cross-platform graphical frontend for <a href="https://github.com/nxp-imx/mfgtools">NXP UUU</a> (Universal Update Utility) — the standard tool for flashing firmware onto NXP i.MX processors via USB.</p>
   <p>

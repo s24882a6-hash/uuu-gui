@@ -1,5 +1,22 @@
 <RCC>
     <qresource prefix="/">
-        <file>icons/UUUFlashTool.svg</file>
+        <file>icons/png/16.png</file>
+        <file>icons/png/20.png</file>
+        <file>icons/png/22.png</file>
+        <file>icons/png/24.png</file>
+        <file>icons/png/30.png</file>
+        <file>icons/png/32.png</file>
+        <file>icons/png/36.png</file>
+        <file>icons/png/40.png</file>
+        <file>icons/png/48.png</file>
+        <file>icons/png/60.png</file>
+        <file>icons/png/64.png</file>
+        <file>icons/png/72.png</file>
+        <file>icons/png/80.png</file>
+        <file>icons/png/96.png</file>
+        <file>icons/png/128.png</file>
+        <file>icons/png/256.png</file>
+        <file>icons/png/512.png</file>
+        <file>icons/png/1024.png</file>
     </qresource>
 </RCC>

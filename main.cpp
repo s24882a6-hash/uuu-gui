@@ -1,5 +1,6 @@
 #include "mainwindow.h"
 #include <QApplication>
+#include <QDir>
 #include <QIcon>
 #include <QLocale>
 #include <QSettings>
@@ -13,11 +14,18 @@ int main(int argc, char* argv[])
     app.setApplicationName("UUUFlashTool");
     app.setOrganizationName("UUUFlashTool");
     app.setApplicationVersion(APP_VERSION);
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+    app.setDesktopFileName(QStringLiteral("UUUFlashTool"));
+#endif
 #ifndef Q_OS_MAC
     // On macOS the Dock uses the bundle's .icns (rounded, safe-area); setting a
-    // window icon here would override it with the full-bleed square. Other
-    // platforms need it for the title bar / taskbar.
-    app.setWindowIcon(QIcon(":/icons/UUUFlashTool.svg"));
+    // window icon here would override the native safe-area variant. Other
+    // platforms use PNG frames so the glow looks the same even on older Qt.
+    QIcon windowIcon;
+    const QDir iconDirectory(QStringLiteral(":/icons/png"));
+    for (const QString& name : iconDirectory.entryList(QDir::Files))
+        windowIcon.addFile(iconDirectory.filePath(name));
+    app.setWindowIcon(windowIcon);
 #endif
 
     // Apply saved color scheme before any window is created.

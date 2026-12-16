@@ -86,6 +86,7 @@ set(SOURCES
     main.cpp
     mainwindow.cpp
     firmwarepreset.cpp
+    firmwarefileswidget.cpp
     presetdialog.cpp
     settingsdialog.cpp
     devicemonitor.cpp
@@ -98,6 +99,7 @@ set(SOURCES
 set(HEADERS
     mainwindow.h
     firmwarepreset.h
+    firmwarefileswidget.h
     presetdialog.h
     settingsdialog.h
     devicemonitor.h
@@ -124,7 +126,16 @@ else()
     qt6_add_executable(UUUFlashTool ${SOURCES} ${HEADERS})
 endif()
 
-qt6_add_resources(UUUFlashTool "resources" PREFIX "/" FILES icons/UUUFlashTool.svg)
+set(APP_ICON_SIZES 16 20 22 24 30 32 36 40 48 60 64 72 80 96 128 256 512 1024)
+set(APP_ICON_PNGS)
+foreach(_size IN LISTS APP_ICON_SIZES)
+    list(APPEND APP_ICON_PNGS "icons/png/${_size}.png")
+endforeach()
+
+# Pre-rendered images preserve SVG glow filters on older Qt versions, too.
+qt6_add_resources(UUUFlashTool "resources" PREFIX "/" FILES
+    ${APP_ICON_PNGS}
+)
 target_sources(UUUFlashTool PRIVATE translations/translations.qrc)
 
 # --- Version from git tag ---
@@ -218,3 +229,13 @@ install(TARGETS UUUFlashTool
     RUNTIME DESTINATION bin
 )
 install(TARGETS uuu-helper RUNTIME DESTINATION bin)
+
+if(UNIX AND NOT APPLE AND NOT ANDROID)
+    include(GNUInstallDirs)
+    install(FILES UUUFlashTool.desktop DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
+    foreach(_size IN LISTS APP_ICON_SIZES)
+        install(FILES "icons/png/${_size}.png"
+            DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/${_size}x${_size}/apps"
+            RENAME UUUFlashTool.png)
+    endforeach()
+endif()
