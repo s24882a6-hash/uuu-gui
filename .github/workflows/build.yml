@@ -10,7 +10,7 @@ jobs:
   build-linux:
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
 
@@ -84,17 +84,17 @@ jobs:
           dpkg-deb --build deb uuu-gui-amd64.deb
           sudo alien --to-rpm --scripts uuu-gui-amd64.deb
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: uuu-gui-linux-appimage
           path: "*.AppImage"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: uuu-gui-linux-deb
           path: "uuu-gui-amd64.deb"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: uuu-gui-linux-rpm
           path: "*.rpm"
@@ -102,7 +102,7 @@ jobs:
   build-linux-arm64:
     runs-on: ubuntu-22.04-arm
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
 
@@ -173,25 +173,25 @@ jobs:
           dpkg-deb --build deb uuu-gui-arm64.deb
           sudo alien --to-rpm --scripts uuu-gui-arm64.deb
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: uuu-gui-linux-arm64-appimage
           path: "*.AppImage"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: uuu-gui-linux-arm64-deb
           path: "uuu-gui-arm64.deb"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: uuu-gui-linux-arm64-rpm
           path: "*.rpm"
 
   build-macos:
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
 
@@ -223,7 +223,7 @@ jobs:
             sleep 5
           done
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: uuu-gui-macos
           path: uuu-gui-macos.dmg
@@ -231,7 +231,7 @@ jobs:
   build-windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
 
@@ -281,7 +281,7 @@ jobs:
             exit 1
           }
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: uuu-gui-windows
           path: build/Release/
