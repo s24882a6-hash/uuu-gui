@@ -13,73 +13,96 @@
 #include <QFrame>
 #include <QSettings>
 
+// QLabel whose minimum width does not follow the full text: it elides to the
+// available width, so device rows can shrink on narrow screens.
+class ElidedLabel : public QLabel
+{
+public:
+    explicit ElidedLabel(const QString& text, QWidget* parent = nullptr)
+        : QLabel(text, parent), m_full(text) {}
+
+    QSize minimumSizeHint() const override
+    {
+        return QSize(40, QLabel::minimumSizeHint().height());
+    }
+    QSize sizeHint() const override
+    {
+        return QSize(fontMetrics().horizontalAdvance(m_full) + 2,
+                     QLabel::sizeHint().height());
+    }
+
+protected:
+    void resizeEvent(QResizeEvent* event) override
+    {
+        QLabel::resizeEvent(event);
+        updateElided();
+    }
+    void changeEvent(QEvent* event) override
+    {
+        QLabel::changeEvent(event);
+        updateElided();
+    }
+
+private:
+    void updateElided()
+    {
+        const QString t = fontMetrics().elidedText(m_full, Qt::ElideRight, width());
+        if (text() != t)
+            QLabel::setText(t);
+    }
+
+    QString m_full;
+};
+
 DeviceItemWidget::DeviceItemWidget(const UsbDevice& device, QWidget* parent)
     : QWidget(parent)
     , m_device(device)
 {
     setAutoFillBackground(false);
 
-    auto* layout = new QHBoxLayout(this);
-    layout->setContentsMargins(6, 4, 6, 4);
-    layout->setSpacing(8);
-
     m_check = new QCheckBox(this);
     m_check->setChecked(true);
-    layout->addWidget(m_check);
 
     // Device icon placeholder + name
-    m_lblName = new QLabel(device.displayName(), this);
+    m_lblName = new ElidedLabel(device.displayName(), this);
     m_lblName->setMinimumWidth(0);
-    m_lblName->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    layout->addWidget(m_lblName, 1);
 
     // Physical USB socket, e.g. "USB 1-2.4" — stable across re-enumeration
     const QString port = device.portLabel();
     if (!port.isEmpty()) {
         m_lblPort = new QLabel(tr("USB %1").arg(port), this);
         m_lblPort->setStyleSheet("color: gray; font-size: 11px;");
-        m_lblPort->setMinimumWidth(60);
         m_lblPort->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
         m_lblPort->setToolTip(device.tooltip());
-        layout->addWidget(m_lblPort);
+        m_lblPort->setMinimumWidth(60);
     }
     if (!device.tooltip().isEmpty())
         setToolTip(device.tooltip());
 
     m_lblStatus = new QLabel(tr("Idle"), this);
-    m_lblStatus->setFixedWidth(80);
-    layout->addWidget(m_lblStatus);
 
     m_lblPhase = new QLabel(this);
-    m_lblPhase->setFixedWidth(30);
     m_lblPhase->setAlignment(Qt::AlignCenter);
     m_lblPhase->setStyleSheet("color: gray; font-size: 10px;");
     m_lblPhase->setVisible(false);
-    layout->addWidget(m_lblPhase);
 
     m_bar = new ProgressBar(this);
     m_bar->setRange(0, 100);
     m_bar->setValue(0);
     m_bar->setTextVisible(false);
-    m_bar->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     m_bar->setMinimumWidth(100);
-    layout->addWidget(m_bar);
 
     m_lblPct = new QLabel("0%", this);
-    m_lblPct->setFixedWidth(38);
     m_lblPct->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    layout->addWidget(m_lblPct);
+    m_lblPct->setFixedWidth(38);
 
     m_btnFlash = new QPushButton(tr("Flash"), this);
-    m_btnFlash->setFixedWidth(82);
-    layout->addWidget(m_btnFlash);
-
-    m_btnLog = new QPushButton(tr("Logs"), this);
-    m_btnLog->setFixedWidth(58);
-    layout->addWidget(m_btnLog);
+    m_btnLog   = new QPushButton(tr("Logs"), this);
 
     setObjectName("deviceItem");
     setStyleSheet("#deviceItem { background: transparent; border-bottom: 1px solid palette(mid); }");
+
+    rebuildLayout(false);
 
     connect(m_btnLog,   &QPushButton::clicked,         this, &DeviceItemWidget::showLog);
     connect(m_btnFlash, &QPushButton::clicked, this, [this]() {
@@ -88,6 +111,96 @@ DeviceItemWidget::DeviceItemWidget(const UsbDevice& device, QWidget* parent)
         else
             emit flashRequested();
     });
+}
+
+// One-row layout on desktop, stacked card on narrow (phone) width.
+void DeviceItemWidget::rebuildLayout(bool compact)
+{
+    m_compact = compact;
+
+    if (QLayout* old = layout()) {
+        while (QLayoutItem* item = old->takeAt(0))
+            delete item;
+        delete old;
+    }
+
+    // Reset per-mode sizing before applying the chosen layout.
+    m_lblStatus->setMinimumWidth(0);
+    m_lblStatus->setMaximumWidth(QWIDGETSIZE_MAX);
+    m_lblPhase->setFixedWidth(30);
+    m_bar->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    for (QPushButton* b : {m_btnFlash, m_btnLog}) {
+        b->setMinimumWidth(0);
+        b->setMaximumWidth(QWIDGETSIZE_MAX);
+        b->setMinimumHeight(0);
+        b->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+    }
+
+    if (!compact) {
+        auto* row = new QHBoxLayout(this);
+        row->setContentsMargins(6, 4, 6, 4);
+        row->setSpacing(8);
+        row->addWidget(m_check);
+        row->addWidget(m_lblName, 2);
+
+        // Physical USB socket, e.g. "USB 1-2.4" — stable across re-enumeration
+        if (m_lblPort) {
+            m_lblPort->setMinimumWidth(60);
+            row->addWidget(m_lblPort);
+        }
+        m_lblStatus->setFixedWidth(80);
+        row->addWidget(m_lblStatus);
+        row->addWidget(m_lblPhase);
+        row->addWidget(m_bar, 1);
+        row->addWidget(m_lblPct);
+        m_btnFlash->setFixedWidth(82);
+        m_btnLog->setFixedWidth(58);
+        row->addWidget(m_btnFlash);
+        row->addWidget(m_btnLog);
+        return;
+    }
+
+    auto* col = new QVBoxLayout(this);
+    col->setContentsMargins(8, 8, 8, 8);
+    col->setSpacing(6);
+
+    auto* top = new QHBoxLayout;
+    top->setSpacing(8);
+    top->addWidget(m_check);
+    top->addWidget(m_lblName, 1);
+    if (m_lblPort) {
+        m_lblPort->setMinimumWidth(0);
+        top->addWidget(m_lblPort);
+    }
+    col->addLayout(top);
+
+    auto* mid = new QHBoxLayout;
+    mid->setSpacing(8);
+    mid->addWidget(m_lblStatus);
+    mid->addStretch(1);
+    mid->addWidget(m_lblPhase);
+    mid->addWidget(m_lblPct);
+    col->addLayout(mid);
+
+    col->addWidget(m_bar);
+
+    auto* actions = new QHBoxLayout;
+    actions->setSpacing(8);
+    for (QPushButton* b : {m_btnFlash, m_btnLog}) {
+        b->setMinimumHeight(44);
+        b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    }
+    actions->addWidget(m_btnFlash);
+    actions->addWidget(m_btnLog);
+    col->addLayout(actions);
+}
+
+void DeviceItemWidget::resizeEvent(QResizeEvent* event)
+{
+    QWidget::resizeEvent(event);
+    const bool compact = width() < 620;
+    if (compact != m_compact)
+        rebuildLayout(compact);
 }
 
 DeviceItemWidget::~DeviceItemWidget()

@@ -26,6 +26,7 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSettings>
+#include <QTimer>
 #include <QSplitter>
 
 #include <QVBoxLayout>
@@ -51,7 +52,7 @@ MainWindow::MainWindow(QWidget* parent)
     , m_monitor(new DeviceMonitor(this))
 {
     setWindowTitle(tr("UUU Flash Tool") + " v" + QCoreApplication::applicationVersion());
-    setMinimumSize(900, 600);
+    setMinimumSize(320, 480);
 
     setupUi();
     loadSettings();
@@ -68,6 +69,9 @@ MainWindow::MainWindow(QWidget* parent)
 
     applySettings();
     m_monitor->start();
+
+    // Also persist the window geometry when the app quits without closeEvent.
+    connect(qApp, &QCoreApplication::aboutToQuit, this, [this]() { saveSettings(); });
 }
 
 MainWindow::~MainWindow()
@@ -106,7 +110,7 @@ void MainWindow::retranslateUi()
     m_btnAdd->setText(tr("Add"));
     m_btnEdit->setText(tr("Edit"));
     m_btnDelete->setText(tr("Delete"));
-    m_noDevicesLbl->setText(tr("No NXP devices detected.\nConnect a device in recovery / SDP mode."));
+    m_noDevicesLbl->setText(tr("No connected devices"));
     m_btnSettings->setText(tr("Settings"));
     m_autoFlash->setText(tr("Auto-flash on connect"));
     m_chkRebootAfter->setText(tr("Reboot after flash"));
@@ -260,12 +264,13 @@ QCheckBox::indicator:checked, QRadioButton::indicator:checked {
     image: url(:/icons/theme/check.svg);
 }
 QRadioButton::indicator:checked { image: url(:/icons/theme/dot.svg); }
-QScrollBar:vertical { background: transparent; width: 10px; margin: 2px; }
-QScrollBar::handle:vertical { background: $borderStrong; border-radius: 4px; min-height: 24px; }
+QScrollBar:vertical { background: transparent; width: 12px; margin: 4px 2px; }
+QScrollBar::handle:vertical { background: $borderStrong; border-radius: 4px; min-height: 32px; }
 QScrollBar::handle:vertical:hover { background: $textFaint; }
-QScrollBar:horizontal { background: transparent; height: 10px; margin: 2px; }
-QScrollBar::handle:horizontal { background: $borderStrong; border-radius: 4px; min-width: 24px; }
-QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }
+QScrollBar:horizontal { background: transparent; height: 12px; margin: 2px 4px; }
+QScrollBar::handle:horizontal { background: $borderStrong; border-radius: 4px; min-width: 32px; }
+QScrollBar::handle:horizontal:hover { background: $textFaint; }
+QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; background: none; border: none; }
 QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
 QSplitter::handle { background: transparent; }
 QToolTip {
@@ -326,6 +331,70 @@ QPalette buildPalette(const ThemeTokens& t)
     return p;
 }
 
+ThemeTokens g_tokens = darkTokens();
+
+// Mobile (narrow) overrides: flat sections without card borders, larger touch
+// targets. Applied on the mobile page container only, so the desktop splitter
+// keeps the compact card styling.
+QString buildMobileStyleSheet(const ThemeTokens& t)
+{
+    QString qss = QStringLiteral(R"QSS(
+QScrollArea { background: transparent; border: none; }
+QScrollArea > QWidget > QWidget { background: transparent; border: none; }
+QGroupBox {
+    background: transparent;
+    border: none;
+    border-radius: 0;
+    margin-top: 10px;
+    padding: 2px 0 4px 0;
+}
+QGroupBox::title {
+    subcontrol-origin: margin;
+    subcontrol-position: top left;
+    left: 2px;
+    padding: 0;
+    color: $text;
+    font-size: 15px;
+    font-weight: 600;
+}
+QPushButton {
+    min-height: 42px;
+    padding: 8px 14px;
+    border-radius: 10px;
+}
+QComboBox {
+    min-height: 44px;
+    border-radius: 10px;
+}
+QLineEdit, QSpinBox {
+    min-height: 40px;
+}
+QCheckBox {
+    spacing: 10px;
+    padding: 6px 0;
+}
+QCheckBox::indicator, QRadioButton::indicator {
+    width: 20px;
+    height: 20px;
+}
+QCheckBox::indicator { border-radius: 5px; }
+QRadioButton::indicator { border-radius: 10px; }
+#deviceItem { border: none; }
+)QSS");
+
+    qss.replace("$borderStrong", t.borderStrong.name());
+    qss.replace("$textDim", t.textDim.name());
+    qss.replace("$selection", t.selection.name());
+    qss.replace("$accent", t.accent.name());
+    qss.replace("$border", t.border.name());
+    qss.replace("$raised", t.raised.name());
+    qss.replace("$panel", t.panel.name());
+    qss.replace("$input", t.input.name());
+    qss.replace("$text", t.text.name());
+    qss.replace("$bg", t.bg.name());
+    return qss;
+}
+
 } // namespace
 
 void MainWindow::applyTheme(const QString& theme)
@@ -339,6 +408,7 @@ void MainWindow::applyTheme(const QString& theme)
         QApplication::setStyle("Fusion");
     QApplication::setPalette(buildPalette(tokens));
     qApp->setStyleSheet(buildStyleSheet(tokens));
+    g_tokens = tokens;
 }
 
 void MainWindow::setupUi()
@@ -356,7 +426,78 @@ void MainWindow::setupUi()
     m_splitter->setStretchFactor(0, 0);
     m_splitter->setStretchFactor(1, 1);
     m_splitter->setSizes({220, 680});
+    m_groupDevices->setMinimumWidth(360);
     root->addWidget(m_splitter, 1);
+
+    m_mobileScroll = new QScrollArea(central);
+    m_mobileScroll->setFrameShape(QFrame::NoFrame);
+    m_mobileScroll->setWidgetResizable(true);
+    m_mobileScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_mobileScroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_mobileScroll->setStyleSheet("QScrollArea { background: transparent; border: none; }"
+                                  " QScrollArea > QWidget > QWidget { background: transparent; border: none; }");
+    m_mobileScroll->viewport()->setAutoFillBackground(false);
+    auto* mobileContainer = new QWidget(m_mobileScroll);
+    mobileContainer->setAutoFillBackground(false);
+    m_mobileLayout = new QVBoxLayout(mobileContainer);
+    m_mobileLayout->setContentsMargins(0, 0, 0, 0);
+    m_mobileLayout->setSpacing(8);
+    m_mobileScroll->setWidget(mobileContainer);
+    m_mobileScroll->hide();
+    root->addWidget(m_mobileScroll, 1);
+}
+
+void MainWindow::applyResponsiveLayout(bool narrow)
+{
+    if (narrow == m_narrow) return;
+    m_narrow = narrow;
+
+    if (narrow) {
+        m_wideSizes = m_splitter->sizes();
+        m_splitter->hide();
+        // Settings/preset first, device list below (as on the desktop layout).
+        m_mobileScroll->setStyleSheet(buildMobileStyleSheet(g_tokens));
+        m_groupDevices->setMinimumWidth(0);
+        m_mobileLayout->addWidget(m_groupPresets);
+        m_mobileLayout->addWidget(m_groupDevices, 1);
+        m_groupDevices->show();
+        m_groupPresets->show();
+        m_mobileScroll->show();
+    } else {
+        while (QLayoutItem* item = m_mobileLayout->takeAt(0))
+            delete item;
+        m_mobileScroll->hide();
+        m_groupDevices->setMinimumWidth(360);
+        m_groupPresets->setMinimumWidth(0);
+        m_splitter->addWidget(m_groupPresets);
+        m_splitter->addWidget(m_groupDevices);
+        m_splitter->setStretchFactor(0, 0);
+        m_splitter->setStretchFactor(1, 1);
+        m_splitter->show();
+        const QList<int> sizes = m_wideSizes;
+        if (sizes.size() == 2 && sizes[0] >= 180 && sizes[1] >= 320)
+            m_splitter->setSizes(sizes);
+        else
+            m_splitter->setSizes({295, 835});
+    }
+    updateDevicesScrollHeight();
+}
+
+void MainWindow::updateDevicesScrollHeight()
+{
+    if (!m_devicesScroll || !m_devicesContainer) return;
+
+    // The device list always owns its own scrollbar (also on narrow screens,
+    // where the card takes the remaining height under the presets).
+    m_devicesScroll->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    m_devicesScroll->setMinimumHeight(0);
+    m_devicesScroll->setMaximumHeight(QWIDGETSIZE_MAX);
+}
+
+void MainWindow::resizeEvent(QResizeEvent* event)
+{
+    QMainWindow::resizeEvent(event);
+    applyResponsiveLayout(width() < 600);
 }
 
 QWidget* MainWindow::makePresetsPanel()
@@ -423,6 +564,7 @@ QWidget* MainWindow::makeDevicesPanel()
     auto* layout   = new QVBoxLayout(group);
 
     auto* scroll     = new QScrollArea(group);
+    m_devicesScroll  = scroll;
     // Flat look: no inset frame and no own background — the device list sits
     // directly on the group box background, without a nested container.
     scroll->setFrameShape(QFrame::NoFrame);
@@ -432,13 +574,14 @@ QWidget* MainWindow::makeDevicesPanel()
                           " QScrollArea > QWidget > QWidget { background: transparent; border: none; }");
     scroll->viewport()->setAutoFillBackground(false);
     auto* container  = new QWidget(scroll);
+    m_devicesContainer = container;
     container->setAutoFillBackground(false);
     m_devicesLayout  = new QVBoxLayout(container);
     m_devicesLayout->setContentsMargins(0, 0, 0, 0);
     m_devicesLayout->setAlignment(Qt::AlignTop);
     m_devicesLayout->setSpacing(2);
 
-    m_noDevicesLbl = new QLabel(tr("No NXP devices detected.\nConnect a device in recovery / SDP mode."), container);
+    m_noDevicesLbl = new QLabel(tr("No connected devices"), container);
     m_noDevicesLbl->setAlignment(Qt::AlignCenter);
     m_noDevicesLbl->setStyleSheet("color: gray; font-style: italic; padding: 20px;");
     m_devicesLayout->addWidget(m_noDevicesLbl);
@@ -458,7 +601,11 @@ void MainWindow::openSettings()
 {
     SettingsDialog dlg(this);
     connect(&dlg, &SettingsDialog::languageChanged, this, &MainWindow::applyLanguage);
-    connect(&dlg, &SettingsDialog::themeChanged,   this, &MainWindow::applyTheme);
+    connect(&dlg, &SettingsDialog::themeChanged,   this, [this](const QString& t) {
+        MainWindow::applyTheme(t);
+        if (m_narrow && m_mobileScroll)
+            m_mobileScroll->setStyleSheet(buildMobileStyleSheet(g_tokens));
+    });
     connect(&dlg, &SettingsDialog::settingsSaved, this, [this]() {
         applySettings();
     });
@@ -565,6 +712,7 @@ void MainWindow::addDeviceWidget(const UsbDevice& dev)
     auto* w = new DeviceItemWidget(dev, this);
     m_deviceWidgets[dev.busId] = w;
     m_devicesLayout->addWidget(w);
+    QTimer::singleShot(0, this, [this]() { updateDevicesScrollHeight(); });
 
     connect(w, &DeviceItemWidget::flashRequested, this, [this, w](){
         if (w->isFlashing()) return;
@@ -629,6 +777,7 @@ void MainWindow::onDeviceDisconnected(QString busId)
 
     if (m_deviceWidgets.isEmpty())
         m_noDevicesLbl->setVisible(true);
+    QTimer::singleShot(0, this, [this]() { updateDevicesScrollHeight(); });
 }
 
 void MainWindow::onMonitoringUnavailable(QString reason)
@@ -827,8 +976,24 @@ void MainWindow::loadSettings()
 
     m_autoFlash->setChecked(s.value("autoFlash", false).toBool());
     m_chkRebootAfter->setChecked(s.value("rebootAfterFlash", false).toBool());
-    if (s.contains("splitterState"))
+    if (s.contains("splitterState")) {
         m_splitter->restoreState(s.value("splitterState").toByteArray());
+        // Reject stale/collapsed layouts (e.g. saved by an older build) that
+        // would leave the device list with zero width.
+        const QList<int> sizes = m_splitter->sizes();
+        if (sizes.size() != 2 || sizes[0] < 180 || sizes[1] < 320)
+            m_splitter->setSizes({295, 835});
+    }
+    bool geometryRestored = false;
+    if (s.contains("geometry"))
+        geometryRestored = restoreGeometry(s.value("geometry").toByteArray());
+    if (!geometryRestored) {
+        // Default window: big enough for both panels on any screen.
+        const QRect avail = screen() ? screen()->availableGeometry()
+                                     : QRect(0, 0, 1280, 820);
+        resize(qMin(1280, int(avail.width() * 0.85)),
+               qMin(820,  int(avail.height() * 0.85)));
+    }
 
     QByteArray presetsJson = s.value("presets").toByteArray();
     if (!presetsJson.isEmpty()) {
@@ -846,6 +1011,7 @@ void MainWindow::saveSettings()
     s.setValue("autoFlash",        m_autoFlash->isChecked());
     s.setValue("rebootAfterFlash", m_chkRebootAfter->isChecked());
     s.setValue("splitterState",    m_splitter->saveState());
+    s.setValue("geometry",         saveGeometry());
     s.setValue("selectedPresetId", m_presetCombo->currentData().toString());
 
     QJsonArray arr;

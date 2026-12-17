@@ -47,6 +47,7 @@ signals:
 
 protected:
     void changeEvent(QEvent* event) override;
+    void resizeEvent(QResizeEvent* event) override;
 
 private slots:
     void onProgress(int pct);
@@ -56,12 +57,14 @@ private slots:
     void showLog();
 
 private:
+    void rebuildLayout(bool compact);
     void setFlashingState(bool active);
     void retranslateUi();
     void ensureWorker();
     QString logTitle() const;
 
     UsbDevice       m_device;
+    bool            m_compact   = false;
     QString         m_helperPath;
     FlashWorker*    m_worker    = nullptr;
     LogDialog*      m_logDialog = nullptr;

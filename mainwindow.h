@@ -28,6 +28,7 @@ protected:
     void closeEvent(QCloseEvent* event) override;
     void changeEvent(QEvent* event) override;
     void showEvent(QShowEvent* event) override;
+    void resizeEvent(QResizeEvent* event) override;
 
 private slots:
     // Settings
@@ -56,6 +57,10 @@ private:
     void setupUi();
     QWidget* makePresetsPanel();
     QWidget* makeDevicesPanel();
+    // Narrow (phone) widths stack the two cards in a single scroll column;
+    // wide widths keep the horizontal splitter.
+    void applyResponsiveLayout(bool narrow);
+    void updateDevicesScrollHeight();
 
     // --- Persistence ---
     void loadSettings();
@@ -96,6 +101,12 @@ private:
 
     // --- UI elements ---
     QSplitter*   m_splitter          = nullptr;
+    QScrollArea* m_mobileScroll      = nullptr;
+    QVBoxLayout* m_mobileLayout      = nullptr;
+    QScrollArea* m_devicesScroll     = nullptr;
+    QWidget*     m_devicesContainer  = nullptr;
+    bool         m_narrow            = false;
+    QList<int>   m_wideSizes;
     QGroupBox*   m_groupPresets     = nullptr;
     QGroupBox*   m_groupDevices     = nullptr;
     QComboBox*   m_presetCombo      = nullptr;
