@@ -1,4 +1,5 @@
 #include "settingsdialog.h"
+#include "combobox.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -35,13 +36,13 @@ void SettingsDialog::setupUi()
     auto* otherGroup  = m_generalGroup;
     auto* otherLayout = new QFormLayout(otherGroup);
 
-    m_langCombo = new QComboBox(otherGroup);
+    m_langCombo = new ComboBox(otherGroup);
     m_langCombo->addItem("English", "en");
     m_langCombo->addItem("Русский", "ru");
     m_langLabel = new QLabel(tr("Language:"), otherGroup);
     otherLayout->addRow(m_langLabel, m_langCombo);
 
-    m_themeCombo = new QComboBox(otherGroup);
+    m_themeCombo = new ComboBox(otherGroup);
     m_themeCombo->addItem(tr("System"),  "system");
     m_themeCombo->addItem(tr("Light"),   "light");
     m_themeCombo->addItem(tr("Dark"),    "dark");
@@ -172,4 +173,12 @@ void SettingsDialog::save()
     s.setValue("saveLogs",   m_chkSaveLogs->isChecked());
     s.setValue("logDir",     m_logDirEdit->text().trimmed());
     emit settingsSaved();
+}
+
+void SettingsDialog::showEvent(QShowEvent* event)
+{
+    QDialog::showEvent(event);
+    // No widget starts highlighted before the user interacts.
+    setFocusPolicy(Qt::StrongFocus);
+    setFocus();
 }

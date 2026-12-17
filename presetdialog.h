@@ -11,6 +11,9 @@ class QSpinBox;
 class PresetDialog : public QDialog
 {
     Q_OBJECT
+protected:
+    void showEvent(QShowEvent* event) override;
+
 public:
     explicit PresetDialog(QWidget* parent = nullptr);
     explicit PresetDialog(const FirmwarePreset& preset, QWidget* parent = nullptr);

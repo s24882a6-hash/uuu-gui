@@ -8,7 +8,7 @@
 
 class QCheckBox;
 class QLabel;
-class QProgressBar;
+class ProgressBar;
 class QPushButton;
 class FlashWorker;
 class LogDialog;
@@ -75,7 +75,7 @@ private:
     QLabel*      m_lblPort   = nullptr;
     QLabel*      m_lblStatus = nullptr;
     QLabel*      m_lblPhase  = nullptr;
-    QProgressBar* m_bar      = nullptr;
+    ProgressBar* m_bar       = nullptr;
     QLabel*      m_lblPct    = nullptr;
     QPushButton* m_btnFlash  = nullptr;
     QPushButton* m_btnLog    = nullptr;

@@ -37,3 +37,11 @@ void LogDialog::setStatus(const QString& status)
 {
     setWindowTitle(tr("Log — %1 [%2]").arg(m_title, status));
 }
+
+void LogDialog::showEvent(QShowEvent* event)
+{
+    QDialog::showEvent(event);
+    // No widget starts highlighted before the user interacts.
+    setFocusPolicy(Qt::StrongFocus);
+    setFocus();
+}

@@ -1,4 +1,5 @@
 #include "mainwindow.h"
+#include "combobox.h"
 #include "vendorids.h"
 #include "presetdialog.h"
 #include "deviceitemwidget.h"
@@ -81,6 +82,15 @@ void MainWindow::closeEvent(QCloseEvent* event)
     event->accept();
 }
 
+void MainWindow::showEvent(QShowEvent* event)
+{
+    QMainWindow::showEvent(event);
+    // Don't start with a widget focused (the accent focus outline) until the
+    // user tabs/clicks into it.
+    setFocusPolicy(Qt::StrongFocus);
+    setFocus();
+}
+
 void MainWindow::changeEvent(QEvent* event)
 {
     if (event->type() == QEvent::LanguageChange)
@@ -112,89 +122,223 @@ void MainWindow::applyLanguage(const QString& lang)
 
 // ──────────────────────────────────────────────────────────────────────────────
 
+namespace {
+
+// Palette + stylesheet tokens shared by every platform: the app always uses
+// Qt's Fusion style with this palette and stylesheet, so macOS, Windows and
+// Linux render the same dark graphite UI.
+struct ThemeTokens {
+    QColor bg, panel, card, raised, raisedHover, input;
+    QColor border, borderStrong;
+    QColor text, textDim, textFaint;
+    QColor accent, accentHover, selection;
+    QColor green, red, orange;
+};
+
+ThemeTokens darkTokens()
+{
+    return {
+        QColor("#18191A"), QColor("#1D1E1F"), QColor("#242526"), QColor("#2B2C2D"),
+        QColor("#343536"), QColor("#303132"),
+        QColor("#353637"), QColor("#454647"),
+        QColor("#ECECEC"), QColor("#A8A8A8"), QColor("#6F7070"),
+        QColor("#3F86F7"), QColor("#4D9FFF"), QColor("#3A3A3B"),
+        QColor("#3BD47F"), QColor("#FF625F"), QColor("#F29A4A")
+    };
+}
+
+ThemeTokens lightTokens()
+{
+    return {
+        QColor("#F4F4F4"), QColor("#FAFAFA"), QColor("#FFFFFF"), QColor("#FFFFFF"),
+        QColor("#ECECEC"), QColor("#FFFFFF"),
+        QColor("#DADADA"), QColor("#BDBDBD"),
+        QColor("#1B1B1B"), QColor("#5F5F5F"), QColor("#8A8A8A"),
+        QColor("#2F7BF6"), QColor("#1E6BEA"), QColor("#DDE7FB"),
+        QColor("#1E9E58"), QColor("#D8433F"), QColor("#C97A25")
+    };
+}
+
+QString buildStyleSheet(const ThemeTokens& t)
+{
+    QString qss = QStringLiteral(R"QSS(
+QMainWindow, QDialog { background: $bg; }
+QGroupBox {
+    background: $panel;
+    border: 1px solid $border;
+    border-radius: 14px;
+    margin-top: 12px;
+    padding: 12px;
+}
+QGroupBox::title {
+    subcontrol-origin: margin;
+    subcontrol-position: top left;
+    left: 14px;
+    padding: 0 6px;
+    color: $textDim;
+    font-weight: 600;
+}
+QPushButton {
+    background: $raised;
+    color: $text;
+    border: 1px solid $borderStrong;
+    border-radius: 8px;
+    padding: 4px 10px;
+}
+QPushButton:hover { background: $raisedHover; }
+QPushButton:pressed { background: $input; }
+QPushButton:disabled { background: $panel; color: $textFaint; border-color: $border; }
+QComboBox, QLineEdit, QSpinBox, QPlainTextEdit, QTextEdit {
+    background: $input;
+    color: $text;
+    border: 1px solid $border;
+    border-radius: 8px;
+    padding: 4px 8px;
+    selection-background-color: $accent;
+    selection-color: #ffffff;
+}
+QComboBox:hover, QLineEdit:hover, QSpinBox:hover, QPlainTextEdit:hover { border-color: $borderStrong; }
+QComboBox:focus, QLineEdit:focus, QSpinBox:focus, QPlainTextEdit:focus { border-color: $accent; }
+QComboBox {
+    min-height: 30px;
+    padding: 0 34px 0 12px;
+    border-color: $borderStrong;
+    selection-background-color: $selection;
+    selection-color: $text;
+    combobox-popup: 0;
+}
+QComboBox:hover { border-color: $textFaint; }
+QComboBox::drop-down {
+    subcontrol-origin: padding;
+    subcontrol-position: center right;
+    border: none;
+    width: 30px;
+}
+QComboBox::down-arrow { image: url(:/icons/theme/chevron-down.svg); width: 16px; height: 16px; }
+QComboBoxPrivateContainer { background: transparent; border: none; }
+QComboBox QAbstractItemView {
+    background: $card;
+    color: $text;
+    border: 1px solid $borderStrong;
+    border-radius: 10px;
+    padding: 4px;
+    outline: none;
+    selection-background-color: $selection;
+    selection-color: $text;
+}
+QComboBox QAbstractItemView::item {
+    min-height: 28px;
+    padding: 5px 10px;
+    color: $text;
+}
+QSpinBox { padding-right: 28px; }
+QSpinBox::up-button, QSpinBox::down-button {
+    subcontrol-origin: border;
+    width: 24px;
+    border: none;
+    background: transparent;
+}
+QSpinBox::up-button { subcontrol-position: top right; margin: 4px 4px 0 0; }
+QSpinBox::down-button { subcontrol-position: bottom right; margin: 0 4px 4px 0; }
+QSpinBox::up-button:hover, QSpinBox::down-button:hover { background: $raisedHover; border-radius: 5px; }
+QSpinBox::up-button:pressed, QSpinBox::down-button:pressed { background: $selection; border-radius: 5px; }
+QSpinBox::up-arrow { image: url(:/icons/theme/chevron-up.svg); width: 11px; height: 11px; }
+QSpinBox::down-arrow { image: url(:/icons/theme/chevron-down.svg); width: 11px; height: 11px; }
+QSpinBox::up-arrow:disabled, QSpinBox::down-arrow:disabled { image: none; }
+QCheckBox, QRadioButton { color: $text; spacing: 8px; }
+QCheckBox::indicator, QRadioButton::indicator {
+    width: 16px; height: 16px;
+    border: 1px solid $borderStrong;
+    background: $input;
+}
+QCheckBox::indicator { border-radius: 4px; }
+QRadioButton::indicator { border-radius: 8px; }
+QCheckBox::indicator:hover, QRadioButton::indicator:hover { border-color: $accent; }
+QCheckBox::indicator:checked, QRadioButton::indicator:checked {
+    background: $accent;
+    border-color: $accent;
+    image: url(:/icons/theme/check.svg);
+}
+QRadioButton::indicator:checked { image: url(:/icons/theme/dot.svg); }
+QScrollBar:vertical { background: transparent; width: 10px; margin: 2px; }
+QScrollBar::handle:vertical { background: $borderStrong; border-radius: 4px; min-height: 24px; }
+QScrollBar::handle:vertical:hover { background: $textFaint; }
+QScrollBar:horizontal { background: transparent; height: 10px; margin: 2px; }
+QScrollBar::handle:horizontal { background: $borderStrong; border-radius: 4px; min-width: 24px; }
+QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }
+QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
+QSplitter::handle { background: transparent; }
+QToolTip {
+    background: $card;
+    color: $text;
+    border: 1px solid $borderStrong;
+    border-radius: 6px;
+    padding: 4px 6px;
+}
+)QSS");
+
+    // Longest tokens first so "$raised" does not eat "$raisedHover".
+    qss.replace("$raisedHover", t.raisedHover.name());
+    qss.replace("$borderStrong", t.borderStrong.name());
+    qss.replace("$accentHover", t.accentHover.name());
+    qss.replace("$textFaint", t.textFaint.name());
+    qss.replace("$textDim", t.textDim.name());
+    qss.replace("$selection", t.selection.name());
+    qss.replace("$accent", t.accent.name());
+    qss.replace("$border", t.border.name());
+    qss.replace("$raised", t.raised.name());
+    qss.replace("$panel", t.panel.name());
+    qss.replace("$input", t.input.name());
+    qss.replace("$green", t.green.name());
+    qss.replace("$orange", t.orange.name());
+    qss.replace("$card", t.card.name());
+    qss.replace("$text", t.text.name());
+    qss.replace("$red", t.red.name());
+    qss.replace("$bg", t.bg.name());
+    return qss;
+}
+
+QPalette buildPalette(const ThemeTokens& t)
+{
+    QPalette p;
+    p.setColor(QPalette::Window,          t.bg);
+    p.setColor(QPalette::WindowText,      t.text);
+    p.setColor(QPalette::Base,            t.input);
+    p.setColor(QPalette::AlternateBase,   t.card);
+    p.setColor(QPalette::ToolTipBase,     t.card);
+    p.setColor(QPalette::ToolTipText,     t.text);
+    p.setColor(QPalette::Text,            t.text);
+    p.setColor(QPalette::Button,          t.raised);
+    p.setColor(QPalette::ButtonText,      t.text);
+    p.setColor(QPalette::BrightText,      t.red);
+    p.setColor(QPalette::Link,            t.accent);
+    p.setColor(QPalette::Highlight,       t.selection);
+    p.setColor(QPalette::HighlightedText, t.text);
+    p.setColor(QPalette::PlaceholderText, t.textFaint);
+    p.setColor(QPalette::Mid,             t.borderStrong);
+    p.setColor(QPalette::Dark,            t.border);
+    p.setColor(QPalette::Disabled, QPalette::WindowText,      t.textFaint);
+    p.setColor(QPalette::Disabled, QPalette::Text,            t.textFaint);
+    p.setColor(QPalette::Disabled, QPalette::ButtonText,      t.textFaint);
+    p.setColor(QPalette::Disabled, QPalette::HighlightedText, t.textFaint);
+    p.setColor(QPalette::Disabled, QPalette::Base,            t.panel);
+    p.setColor(QPalette::Disabled, QPalette::Button,          t.panel);
+    return p;
+}
+
+} // namespace
+
 void MainWindow::applyTheme(const QString& theme)
 {
-#ifdef Q_OS_LINUX
-    // QTBUG-129917: on Linux/GNOME the platform plugin doesn't implement
-    // requestColorScheme(), so setColorScheme() is silently ignored.
-    // Workaround: switch to Fusion (always available, no platform-theme
-    // interference) and set the palette explicitly.
-    static const QString defaultStyle   = QApplication::style()->name();
-    static const QPalette defaultPalette = QApplication::palette();
-
-    if (theme == "system") {
-        QApplication::setStyle(defaultStyle);
-        QApplication::setPalette(defaultPalette);
-        return;
-    }
-
-    QApplication::setStyle("Fusion");
-
-    if (theme == "dark") {
-        QPalette p;
-        const QColor base(35, 35, 35);
-        const QColor window(53, 53, 53);
-        const QColor text(Qt::white);
-        const QColor disabled(127, 127, 127);
-        const QColor highlight(42, 130, 218);
-        p.setColor(QPalette::Window,          window);
-        p.setColor(QPalette::WindowText,      text);
-        p.setColor(QPalette::Base,            base);
-        p.setColor(QPalette::AlternateBase,   window);
-        p.setColor(QPalette::ToolTipBase,     QColor(25, 25, 25));
-        p.setColor(QPalette::ToolTipText,     text);
-        p.setColor(QPalette::Text,            text);
-        p.setColor(QPalette::Button,          window);
-        p.setColor(QPalette::ButtonText,      text);
-        p.setColor(QPalette::BrightText,      Qt::red);
-        p.setColor(QPalette::Link,            highlight);
-        p.setColor(QPalette::Highlight,       highlight);
-        p.setColor(QPalette::HighlightedText, Qt::black);
-        p.setColor(QPalette::Disabled, QPalette::WindowText,      disabled);
-        p.setColor(QPalette::Disabled, QPalette::Text,            disabled);
-        p.setColor(QPalette::Disabled, QPalette::ButtonText,      disabled);
-        p.setColor(QPalette::Disabled, QPalette::HighlightedText, disabled);
-        p.setColor(QPalette::Disabled, QPalette::Base,            window);
-        p.setColor(QPalette::Disabled, QPalette::Button,          window);
-        QApplication::setPalette(p);
-    } else {
-        QPalette p;
-        const QColor window(239, 239, 239);
-        const QColor base(Qt::white);
-        const QColor text(Qt::black);
-        const QColor disabled(160, 160, 160);
-        const QColor highlight(48, 140, 198);
-        p.setColor(QPalette::Window,          window);
-        p.setColor(QPalette::WindowText,      text);
-        p.setColor(QPalette::Base,            base);
-        p.setColor(QPalette::AlternateBase,   QColor(247, 247, 247));
-        p.setColor(QPalette::ToolTipBase,     QColor(255, 255, 220));
-        p.setColor(QPalette::ToolTipText,     text);
-        p.setColor(QPalette::Text,            text);
-        p.setColor(QPalette::Button,          window);
-        p.setColor(QPalette::ButtonText,      text);
-        p.setColor(QPalette::BrightText,      Qt::red);
-        p.setColor(QPalette::Link,            QColor(0, 0, 255));
-        p.setColor(QPalette::Highlight,       highlight);
-        p.setColor(QPalette::HighlightedText, Qt::white);
-        p.setColor(QPalette::Disabled, QPalette::WindowText,      disabled);
-        p.setColor(QPalette::Disabled, QPalette::Text,            disabled);
-        p.setColor(QPalette::Disabled, QPalette::ButtonText,      disabled);
-        p.setColor(QPalette::Disabled, QPalette::HighlightedText, disabled);
-        p.setColor(QPalette::Disabled, QPalette::Base,            window);
-        p.setColor(QPalette::Disabled, QPalette::Button,          window);
-        QApplication::setPalette(p);
-    }
-#elif QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
-    if (theme == "light")
-        qApp->styleHints()->setColorScheme(Qt::ColorScheme::Light);
-    else if (theme == "dark")
-        qApp->styleHints()->setColorScheme(Qt::ColorScheme::Dark);
-    else
-        qApp->styleHints()->setColorScheme(Qt::ColorScheme::Unknown);
-#else
-    Q_UNUSED(theme)
-#endif
+    // Same look on every OS: never use the native platform style (macOS/Windows
+    // render controls differently) — Fusion + our palette + stylesheet.
+    const ThemeTokens tokens = (theme == "light") ? lightTokens() : darkTokens();
+    // setStyle() must not run twice: re-setting it on a live window resets the
+    // splitter layout (the presets panel jumps wide and stops shrinking).
+    if (QApplication::style()->objectName().compare("fusion", Qt::CaseInsensitive) != 0)
+        QApplication::setStyle("Fusion");
+    QApplication::setPalette(buildPalette(tokens));
+    qApp->setStyleSheet(buildStyleSheet(tokens));
 }
 
 void MainWindow::setupUi()
@@ -234,7 +378,12 @@ QWidget* MainWindow::makePresetsPanel()
     btnRow->addWidget(m_btnDelete);
     layout->addLayout(btnRow);
 
-    m_presetCombo = new QComboBox(group);
+    m_presetCombo = new ComboBox(group);
+    // Long preset names must not dictate the panel's minimum width: size the
+    // field from a short stub and elide its text instead.
+    m_presetCombo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    m_presetCombo->setMinimumContentsLength(6);
+    m_presetCombo->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     layout->addWidget(m_presetCombo);
 
     m_presetFiles = new FirmwareFilesWidget(group);

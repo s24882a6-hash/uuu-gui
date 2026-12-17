@@ -85,6 +85,8 @@ FetchContent_MakeAvailable(mfgtools)
 set(SOURCES
     main.cpp
     mainwindow.cpp
+    combobox.cpp
+    progressbar.cpp
     firmwarepreset.cpp
     firmwarefileswidget.cpp
     presetdialog.cpp
@@ -98,6 +100,8 @@ set(SOURCES
 
 set(HEADERS
     mainwindow.h
+    combobox.h
+    progressbar.h
     firmwarepreset.h
     firmwarefileswidget.h
     presetdialog.h
@@ -135,6 +139,12 @@ endforeach()
 # Pre-rendered images preserve SVG glow filters on older Qt versions, too.
 qt6_add_resources(UUUFlashTool "resources" PREFIX "/" FILES
     ${APP_ICON_PNGS}
+)
+qt6_add_resources(UUUFlashTool "theme_resources" PREFIX "/" FILES
+    icons/theme/check.svg
+    icons/theme/dot.svg
+    icons/theme/chevron-down.svg
+    icons/theme/chevron-up.svg
 )
 target_sources(UUUFlashTool PRIVATE translations/translations.qrc)
 

@@ -1,4 +1,5 @@
 #include "deviceitemwidget.h"
+#include "progressbar.h"
 #include "flashworker.h"
 #include "logdialog.h"
 #include <QDateTime>
@@ -16,7 +17,7 @@ DeviceItemWidget::DeviceItemWidget(const UsbDevice& device, QWidget* parent)
     : QWidget(parent)
     , m_device(device)
 {
-    setAutoFillBackground(true);
+    setAutoFillBackground(false);
 
     auto* layout = new QHBoxLayout(this);
     layout->setContentsMargins(6, 4, 6, 4);
@@ -56,7 +57,7 @@ DeviceItemWidget::DeviceItemWidget(const UsbDevice& device, QWidget* parent)
     m_lblPhase->setVisible(false);
     layout->addWidget(m_lblPhase);
 
-    m_bar = new QProgressBar(this);
+    m_bar = new ProgressBar(this);
     m_bar->setRange(0, 100);
     m_bar->setValue(0);
     m_bar->setTextVisible(false);
@@ -70,15 +71,15 @@ DeviceItemWidget::DeviceItemWidget(const UsbDevice& device, QWidget* parent)
     layout->addWidget(m_lblPct);
 
     m_btnFlash = new QPushButton(tr("Flash"), this);
-    m_btnFlash->setFixedWidth(72);
+    m_btnFlash->setFixedWidth(82);
     layout->addWidget(m_btnFlash);
 
     m_btnLog = new QPushButton(tr("Logs"), this);
-    m_btnLog->setFixedWidth(60);
+    m_btnLog->setFixedWidth(58);
     layout->addWidget(m_btnLog);
 
     setObjectName("deviceItem");
-    setStyleSheet("#deviceItem { border-bottom: 1px solid palette(mid); }");
+    setStyleSheet("#deviceItem { background: transparent; border-bottom: 1px solid palette(mid); }");
 
     connect(m_btnLog,   &QPushButton::clicked,         this, &DeviceItemWidget::showLog);
     connect(m_btnFlash, &QPushButton::clicked, this, [this]() {

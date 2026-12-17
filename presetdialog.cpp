@@ -240,3 +240,11 @@ FirmwarePreset PresetDialog::preset() const
         p.type = FirmwarePreset::Type::SimpleBin;
     return p;
 }
+
+void PresetDialog::showEvent(QShowEvent* event)
+{
+    QDialog::showEvent(event);
+    // No widget starts highlighted before the user interacts.
+    setFocusPolicy(Qt::StrongFocus);
+    setFocus();
+}
