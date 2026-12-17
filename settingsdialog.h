@@ -3,7 +3,6 @@
 
 class QCheckBox;
 class QComboBox;
-class QGroupBox;
 class QLabel;
 class QLineEdit;
 class QPushButton;
@@ -34,8 +33,10 @@ private:
     void retranslateUi();
 
     QPushButton* m_deletePresets = nullptr;
-    QGroupBox*   m_generalGroup  = nullptr;
-    QGroupBox*   m_logsGroup     = nullptr;
+    QWidget*     m_generalSection = nullptr;
+    QWidget*     m_logsSection    = nullptr;
+    QLabel*      m_generalTitle   = nullptr;
+    QLabel*      m_logsTitle      = nullptr;
     QLabel*      m_langLabel     = nullptr;
     QComboBox*   m_langCombo     = nullptr;
     QLabel*      m_themeLabel    = nullptr;

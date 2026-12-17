@@ -15,6 +15,7 @@ class QPushButton;
 class QScrollArea;
 class QVBoxLayout;
 class DeviceItemWidget;
+class OverlayHost;
 
 class MainWindow : public QMainWindow
 {
@@ -101,6 +102,7 @@ private:
 
     // --- UI elements ---
     QSplitter*   m_splitter          = nullptr;
+    OverlayHost* m_overlay           = nullptr;
     QScrollArea* m_mobileScroll      = nullptr;
     QVBoxLayout* m_mobileLayout      = nullptr;
     QScrollArea* m_devicesScroll     = nullptr;

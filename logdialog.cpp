@@ -9,7 +9,7 @@ LogDialog::LogDialog(const QString& deviceName, QWidget* parent)
     , m_title(deviceName)
 {
     setWindowTitle(tr("Log — %1").arg(deviceName));
-    setMinimumSize(640, 400);
+    setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
@@ -24,6 +24,16 @@ LogDialog::LogDialog(const QString& deviceName, QWidget* parent)
     m_log->setFont(mono);
 
     layout->addWidget(m_log);
+}
+
+QSize LogDialog::sizeHint() const
+{
+    return QSize(640, 430);
+}
+
+QSize LogDialog::minimumSizeHint() const
+{
+    return QSize(240, 160);
 }
 
 void LogDialog::appendLine(const QString& line)

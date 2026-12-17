@@ -7,12 +7,14 @@ class QRadioButton;
 class QLabel;
 class QPushButton;
 class QSpinBox;
+class QFormLayout;
 
 class PresetDialog : public QDialog
 {
     Q_OBJECT
 protected:
     void showEvent(QShowEvent* event) override;
+    QSize sizeHint() const override;
 
 public:
     explicit PresetDialog(QWidget* parent = nullptr);
@@ -44,6 +46,8 @@ private:
     QPushButton*  m_btnWic      = nullptr;
     QLabel*       m_lblDelay    = nullptr;
     QSpinBox*     m_spinDelay   = nullptr;
+    QFormLayout*  m_nameForm    = nullptr;
+    QFormLayout*  m_pathForm    = nullptr;
     QPushButton*  m_btnOk       = nullptr;
     QPushButton*  m_btnCancel   = nullptr;
 

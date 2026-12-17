@@ -3,7 +3,6 @@
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QFormLayout>
-#include <QGroupBox>
 #include <QLineEdit>
 #include <QRadioButton>
 #include <QPushButton>
@@ -37,76 +36,107 @@ PresetDialog::PresetDialog(const FirmwarePreset& preset, QWidget* parent)
 
 void PresetDialog::setupUi()
 {
-    setMinimumWidth(560);
-    resize(640, sizeHint().height());
     auto* root = new QVBoxLayout(this);
+    root->setContentsMargins(0, 0, 0, 0);
+    root->setSpacing(14);
 
     // --- Name ---
     auto* formLayout = new QFormLayout;
+    formLayout->setSpacing(10);
+    formLayout->setRowWrapPolicy(QFormLayout::WrapAllRows);
     formLayout->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    m_nameForm = formLayout;
     m_name = new QLineEdit(this);
     m_name->setPlaceholderText(tr("Leave empty for automatic name"));
     formLayout->addRow(tr("Preset name:"), m_name);
     root->addLayout(formLayout);
 
     // --- Type ---
-    auto* typeGroup = new QGroupBox(tr("Flash type"), this);
-    auto* typeVBox  = new QVBoxLayout(typeGroup);
-    m_rdSimple  = new QRadioButton(tr("Simple boot      (uuu <file.bin>)"), typeGroup);
-    m_rdEmmc    = new QRadioButton(tr("Full eMMC        (uuu -b emmc_all <bootloader> <image.wic>)"), typeGroup);
-    m_rdEmmc4g  = new QRadioButton(tr("Full eMMC + 4G   (uuu <4g.bin> → uuu -b emmc_all <bootloader> <image.wic>)"), typeGroup);
+    auto* typeSection = new QWidget(this);
+    auto* typeVBox  = new QVBoxLayout(typeSection);
+    typeVBox->setContentsMargins(0, 0, 0, 0);
+    typeVBox->setSpacing(8);
+    auto* typeTitle = new QLabel(tr("Flash type"), typeSection);
+    typeTitle->setObjectName("modalSectionTitle");
+    typeVBox->addWidget(typeTitle);
+    m_rdSimple  = new QRadioButton(tr("Simple boot (file.bin)"), typeSection);
+    m_rdEmmc    = new QRadioButton(tr("Full eMMC (bootloader + image.wic)"), typeSection);
+    m_rdEmmc4g  = new QRadioButton(tr("Full eMMC + 4G (4G boot + eMMC)"), typeSection);
+    m_rdSimple->setToolTip(QStringLiteral("uuu <file.bin>"));
+    m_rdEmmc->setToolTip(QStringLiteral("uuu -b emmc_all <bootloader> <image.wic>"));
+    m_rdEmmc4g->setToolTip(QStringLiteral("uuu <4g.bin> → uuu -b emmc_all <bootloader> <image.wic>"));
     m_rdEmmc4g->setChecked(true);
     typeVBox->addWidget(m_rdSimple);
     typeVBox->addWidget(m_rdEmmc);
     typeVBox->addWidget(m_rdEmmc4g);
-    root->addWidget(typeGroup);
+    root->addWidget(typeSection);
 
     // --- Paths ---
-    auto* pathGroup  = new QGroupBox(tr("Files"), this);
-    auto* pathLayout = new QFormLayout(pathGroup);
+    auto* pathSection = new QWidget(this);
+    auto* pathVBox = new QVBoxLayout(pathSection);
+    pathVBox->setContentsMargins(0, 0, 0, 0);
+    pathVBox->setSpacing(10);
+    auto* pathTitle = new QLabel(tr("Files"), pathSection);
+    pathTitle->setObjectName("modalSectionTitle");
+    pathVBox->addWidget(pathTitle);
+
+    auto* pathLayout = new QFormLayout;
+    m_pathForm = pathLayout;
+    pathLayout->setContentsMargins(0, 0, 0, 0);
+    pathLayout->setSpacing(10);
+    pathLayout->setRowWrapPolicy(QFormLayout::WrapAllRows);
     pathLayout->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
 
-    m_lblBin4g = new QLabel(tr("USB boot image (.bin)"), pathGroup);
+    m_lblBin4g = new QLabel(tr("USB boot image (.bin):"), pathSection);
     auto* bin4gRow = new QHBoxLayout;
-    m_bin4gPath    = new QLineEdit(pathGroup);
+    bin4gRow->setContentsMargins(0, 0, 0, 0);
+    bin4gRow->setSpacing(8);
+    m_bin4gPath    = new QLineEdit(pathSection);
     m_bin4gPath->setPlaceholderText("path/to/imx-boot_4G.bin");
-    m_btnBin4g     = new QPushButton(tr("Browse…"), pathGroup);
+    m_btnBin4g     = new QPushButton(tr("Browse…"), pathSection);
     bin4gRow->addWidget(m_bin4gPath, /*stretch*/ 1);
     bin4gRow->addWidget(m_btnBin4g);
     pathLayout->addRow(m_lblBin4g, bin4gRow);
 
-    m_lblBin = new QLabel(tr("Boot file (.bin / .imx):"), pathGroup);
+    m_lblBin = new QLabel(tr("Boot file (.bin / .imx):"), pathSection);
     auto* binRow   = new QHBoxLayout;
-    m_binPath      = new QLineEdit(pathGroup);
+    binRow->setContentsMargins(0, 0, 0, 0);
+    binRow->setSpacing(8);
+    m_binPath      = new QLineEdit(pathSection);
     m_binPath->setPlaceholderText("path/to/imx-boot.bin");
-    m_btnBin       = new QPushButton(tr("Browse…"), pathGroup);
+    m_btnBin       = new QPushButton(tr("Browse…"), pathSection);
     binRow->addWidget(m_binPath, /*stretch*/ 1);
     binRow->addWidget(m_btnBin);
     pathLayout->addRow(m_lblBin, binRow);
 
-    m_lblWic = new QLabel(tr("Image file (.wic):"), pathGroup);
+    m_lblWic = new QLabel(tr("Image file (.wic):"), pathSection);
     auto* wicRow   = new QHBoxLayout;
-    m_wicPath      = new QLineEdit(pathGroup);
+    wicRow->setContentsMargins(0, 0, 0, 0);
+    wicRow->setSpacing(8);
+    m_wicPath      = new QLineEdit(pathSection);
     m_wicPath->setPlaceholderText("path/to/image.wic");
-    m_btnWic       = new QPushButton(tr("Browse…"), pathGroup);
+    m_btnWic       = new QPushButton(tr("Browse…"), pathSection);
     wicRow->addWidget(m_wicPath, /*stretch*/ 1);
     wicRow->addWidget(m_btnWic);
     pathLayout->addRow(m_lblWic, wicRow);
 
-    m_lblDelay = new QLabel(tr("Delay between phases (s):"), pathGroup);
-    m_spinDelay = new QSpinBox(pathGroup);
+    m_lblDelay = new QLabel(tr("Delay between phases (s):"), pathSection);
+    m_spinDelay = new QSpinBox(pathSection);
     m_spinDelay->setRange(1, 30);
     m_spinDelay->setValue(2);
     m_spinDelay->setToolTip(tr("Seconds to wait after Phase 1 before starting Phase 2.\n"
                                "Increase to 5–10 if device doesn't re-enumerate in time."));
     pathLayout->addRow(m_lblDelay, m_spinDelay);
 
-    root->addWidget(pathGroup);
+    pathVBox->addLayout(pathLayout);
+    root->addWidget(pathSection);
 
     // --- Buttons ---
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     m_btnOk     = buttons->button(QDialogButtonBox::Ok);
     m_btnCancel = buttons->button(QDialogButtonBox::Cancel);
+    m_btnOk->setText(QObject::tr("OK"));
+    m_btnCancel->setText(QObject::tr("Cancel"));
     root->addWidget(buttons);
 
     // --- Connections ---
@@ -239,6 +269,14 @@ FirmwarePreset PresetDialog::preset() const
     else
         p.type = FirmwarePreset::Type::SimpleBin;
     return p;
+}
+
+QSize PresetDialog::sizeHint() const
+{
+    // Desktop modal card is a bit wider than the natural form width.
+    QSize s = QDialog::sizeHint();
+    s.setWidth(qMax(s.width(), 620));
+    return s;
 }
 
 void PresetDialog::showEvent(QShowEvent* event)

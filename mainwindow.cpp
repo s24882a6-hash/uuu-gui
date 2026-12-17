@@ -1,5 +1,7 @@
 #include "mainwindow.h"
 #include "combobox.h"
+#include "overlay.h"
+#include "logdialog.h"
 #include "vendorids.h"
 #include "presetdialog.h"
 #include "deviceitemwidget.h"
@@ -28,6 +30,7 @@
 #include <QSettings>
 #include <QTimer>
 #include <QSplitter>
+#include <QStackedLayout>
 
 #include <QVBoxLayout>
 #include <QJsonArray>
@@ -187,7 +190,8 @@ QPushButton {
     color: $text;
     border: 1px solid $borderStrong;
     border-radius: 8px;
-    padding: 4px 10px;
+    min-height: 30px;
+    padding: 6px 12px;
 }
 QPushButton:hover { background: $raisedHover; }
 QPushButton:pressed { background: $input; }
@@ -204,7 +208,7 @@ QComboBox, QLineEdit, QSpinBox, QPlainTextEdit, QTextEdit {
 QComboBox:hover, QLineEdit:hover, QSpinBox:hover, QPlainTextEdit:hover { border-color: $borderStrong; }
 QComboBox:focus, QLineEdit:focus, QSpinBox:focus, QPlainTextEdit:focus { border-color: $accent; }
 QComboBox {
-    min-height: 30px;
+    min-height: 42px;
     padding: 0 34px 0 12px;
     border-color: $borderStrong;
     selection-background-color: $selection;
@@ -279,6 +283,70 @@ QToolTip {
     border: 1px solid $borderStrong;
     border-radius: 6px;
     padding: 4px 6px;
+}
+#modalCard {
+    background: $panel;
+    border: 1px solid $borderStrong;
+    border-radius: 16px;
+}
+#modalCard[page="true"] {
+    background: $bg;
+    border-radius: 0;
+    border: none;
+}
+#modalCard[page="true"] #modalTitle {
+    font-size: 20px;
+}
+#modalTitle {
+    background: transparent;
+    border: none;
+    color: $text;
+    font-size: 16px;
+    font-weight: 600;
+}
+QPushButton#modalClose {
+    background: transparent;
+    border: none;
+    border-radius: 10px;
+    color: $textDim;
+    font-size: 22px;
+    padding: 0;
+}
+QPushButton#modalClose:hover {
+    background: $raisedHover;
+    color: $text;
+}
+#modalPanel {
+    background: transparent;
+}
+#modalPanel QPushButton {
+    min-height: 30px;
+    max-height: 30px;
+    min-width: 88px;
+    padding: 0 14px;
+}
+#modalPanel QLineEdit,
+#modalPanel QSpinBox {
+    min-height: 30px;
+    max-height: 30px;
+    padding: 0 10px;
+}
+#modalPanel QComboBox {
+    min-height: 30px;
+    max-height: 30px;
+}
+#modalPanel QLabel#modalSectionTitle {
+    color: $text;
+    font-weight: 600;
+    font-size: 14px;
+    padding: 0;
+}
+#modalPanel QFormLayout {
+    spacing: 10px;
+}
+#modalScroll {
+    background: transparent;
+    border: none;
 }
 )QSS");
 
@@ -362,12 +430,33 @@ QPushButton {
     padding: 8px 14px;
     border-radius: 10px;
 }
+QPushButton#modalClose {
+    min-height: 0;
+    min-width: 0;
+    padding: 0;
+    font-size: 24px;
+}
 QComboBox {
-    min-height: 44px;
+    min-height: 58px;
     border-radius: 10px;
 }
 QLineEdit, QSpinBox {
     min-height: 40px;
+}
+#modalPanel QPushButton {
+    min-height: 40px;
+    max-height: 40px;
+    padding: 0 16px;
+}
+#modalPanel QLineEdit,
+#modalPanel QSpinBox {
+    min-height: 40px;
+    max-height: 40px;
+    padding: 0 12px;
+}
+#modalPanel QComboBox {
+    min-height: 40px;
+    max-height: 40px;
 }
 QCheckBox {
     spacing: 10px;
@@ -416,7 +505,8 @@ void MainWindow::setupUi()
     auto* central = new QWidget(this);
     setCentralWidget(central);
 
-    auto* root = new QVBoxLayout(central);
+    auto* content = new QWidget(central);
+    auto* root = new QVBoxLayout(content);
     root->setSpacing(6);
     root->setContentsMargins(8, 8, 8, 8);
 
@@ -445,6 +535,13 @@ void MainWindow::setupUi()
     m_mobileScroll->setWidget(mobileContainer);
     m_mobileScroll->hide();
     root->addWidget(m_mobileScroll, 1);
+
+    auto* stack = new QStackedLayout(central);
+    stack->setStackingMode(QStackedLayout::StackAll);
+    stack->addWidget(content);
+    m_overlay = new OverlayHost(central);
+    m_overlay->hide();
+    stack->addWidget(m_overlay);
 }
 
 void MainWindow::applyResponsiveLayout(bool narrow)
@@ -457,6 +554,7 @@ void MainWindow::applyResponsiveLayout(bool narrow)
         m_splitter->hide();
         // Settings/preset first, device list below (as on the desktop layout).
         m_mobileScroll->setStyleSheet(buildMobileStyleSheet(g_tokens));
+        if (m_overlay) m_overlay->setStyleSheet(buildMobileStyleSheet(g_tokens));
         m_groupDevices->setMinimumWidth(0);
         m_mobileLayout->addWidget(m_groupPresets);
         m_mobileLayout->addWidget(m_groupDevices, 1);
@@ -599,22 +697,25 @@ QWidget* MainWindow::makeDevicesPanel()
 
 void MainWindow::openSettings()
 {
-    SettingsDialog dlg(this);
-    connect(&dlg, &SettingsDialog::languageChanged, this, &MainWindow::applyLanguage);
-    connect(&dlg, &SettingsDialog::themeChanged,   this, [this](const QString& t) {
+    auto* dlg = new SettingsDialog(this);
+    dlg->setProperty("fullPage", true);
+    connect(dlg, &SettingsDialog::languageChanged, this, &MainWindow::applyLanguage);
+    connect(dlg, &SettingsDialog::themeChanged,   this, [this](const QString& t) {
         MainWindow::applyTheme(t);
         if (m_narrow && m_mobileScroll)
             m_mobileScroll->setStyleSheet(buildMobileStyleSheet(g_tokens));
+        if (m_narrow && m_overlay)
+            m_overlay->setStyleSheet(buildMobileStyleSheet(g_tokens));
     });
-    connect(&dlg, &SettingsDialog::settingsSaved, this, [this]() {
+    connect(dlg, &SettingsDialog::settingsSaved, this, [this]() {
         applySettings();
     });
-    connect(&dlg, &SettingsDialog::deletePresetsRequested, this, [this]() {
+    connect(dlg, &SettingsDialog::deletePresetsRequested, this, [this]() {
         m_presets.clear();
         refreshPresetList();
         saveSettings();
     });
-    dlg.exec();
+    m_overlay->open(dlg, true, true);
 }
 
 void MainWindow::applySettings()
@@ -659,14 +760,18 @@ void MainWindow::updatePresetFilesLabel()
 
 void MainWindow::addPreset()
 {
-    PresetDialog dlg(this);
-    if (dlg.exec() != QDialog::Accepted) return;
-
-    // preset() mints a fresh id on every call, so keep the one we store.
-    const FirmwarePreset p = dlg.preset();
-    m_presets << p;
-    saveSettings();
-    refreshPresetList(p.id);
+    auto* dlg = new PresetDialog(this);
+    dlg->setProperty("fullPage", true);
+    connect(dlg, &QDialog::accepted, this, [this, dlg]() {
+        // preset() mints a fresh id on every call, so keep the one we store.
+        const FirmwarePreset p = dlg->preset();
+        m_overlay->close();
+        m_presets << p;
+        saveSettings();
+        refreshPresetList(p.id);
+    });
+    connect(dlg, &QDialog::rejected, this, [this]() { m_overlay->close(); });
+    m_overlay->open(dlg, true, true);
 }
 
 void MainWindow::editPreset()
@@ -674,11 +779,23 @@ void MainWindow::editPreset()
     FirmwarePreset* p = selectedPreset();
     if (!p) return;
 
-    PresetDialog dlg(*p, this);
-    if (dlg.exec() != QDialog::Accepted) return;
-    *p = dlg.preset();
-    saveSettings();
-    refreshPresetList();
+    const QString editId = p->id;
+    auto* dlg = new PresetDialog(*p, this);
+    dlg->setProperty("fullPage", true);
+    connect(dlg, &QDialog::accepted, this, [this, dlg, editId]() {
+        const FirmwarePreset edited = dlg->preset();
+        m_overlay->close();
+        for (auto& x : m_presets) {
+            if (x.id == editId) {
+                x = edited;
+                break;
+            }
+        }
+        saveSettings();
+        refreshPresetList();
+    });
+    connect(dlg, &QDialog::rejected, this, [this]() { m_overlay->close(); });
+    m_overlay->open(dlg, true, true);
 }
 
 void MainWindow::deletePreset()
@@ -686,8 +803,8 @@ void MainWindow::deletePreset()
     FirmwarePreset* p = selectedPreset();
     if (!p) return;
 
-    if (QMessageBox::question(this, tr("Delete preset"),
-            tr("Delete preset \"%1\"?").arg(p->name)) != QMessageBox::Yes)
+    if (!Modal::confirm(tr("Delete preset"),
+            tr("Delete preset \"%1\"?").arg(p->name)))
         return;
 
     m_presets.removeIf([&](const FirmwarePreset& x){ return x.id == p->id; });
@@ -718,7 +835,7 @@ void MainWindow::addDeviceWidget(const UsbDevice& dev)
         if (w->isFlashing()) return;
         FirmwarePreset* p = selectedPreset();
         if (!p) {
-            QMessageBox::information(this, tr("No preset selected"),
+            Modal::info(tr("No preset selected"),
                 tr("Select a firmware preset from the list before flashing."));
             return;
         }
@@ -727,6 +844,9 @@ void MainWindow::addDeviceWidget(const UsbDevice& dev)
 
     connect(w, &DeviceItemWidget::permissionDenied, this, [this, w](){ onDevicePermissionError(w); });
     connect(w, &DeviceItemWidget::authFailed,       this, [this, w](){ onDeviceAuthFailed(w); });
+    connect(w, &DeviceItemWidget::logRequested,     this, [this, w]() {
+        m_overlay->open(w->ensureLogDialog(), true, /*owned=*/false);
+    });
 }
 
 void MainWindow::onDeviceConnected(UsbDevice dev)
@@ -791,13 +911,13 @@ void MainWindow::onMonitoringUnavailable(QString reason)
 void MainWindow::flashDevice(DeviceItemWidget* widget, const FirmwarePreset& preset)
 {
     if (m_helperPath.isEmpty() || !QFileInfo::exists(m_helperPath)) {
-        QMessageBox::warning(this, tr("Helper not found"),
+        Modal::warning(tr("Helper not found"),
             tr("The bundled uuu-helper executable is missing."));
         return;
     }
 
     if (!preset.isValid()) {
-        QMessageBox::warning(this, tr("Invalid preset"),
+        Modal::warning(tr("Invalid preset"),
             tr("The selected preset has missing or invalid files."));
         return;
     }
@@ -813,8 +933,8 @@ bool MainWindow::promptPassword(bool incorrect)
     QString note = incorrect
         ? tr("Incorrect password — please try again.")
         : tr("Enter your password to flash with administrator privileges.");
-    QString pw = QInputDialog::getText(this, tr("Administrator password"),
-                                       note, QLineEdit::Password, QString(), &ok);
+    QString pw;
+    ok = Modal::promptText(tr("Administrator password"), note, /*password=*/true, pw);
     if (!ok) return false;
     m_sessionPassword = pw;
     m_useElevation    = true;
@@ -867,7 +987,7 @@ bool MainWindow::installUdevRule()
     QProcess proc;
     proc.start(QStringLiteral("pkexec"), {QStringLiteral("sh"), QStringLiteral("-c"), script});
     if (!proc.waitForStarted(3000)) {
-        QMessageBox::warning(this, tr("udev rule"),
+        Modal::warning(tr("udev rule"),
             tr("pkexec is not available — falling back to sudo."));
         return false;
     }
@@ -881,7 +1001,7 @@ bool MainWindow::installUdevRule()
 
     if (proc.exitStatus() == QProcess::NormalExit && proc.exitCode() == 0)
         return true;
-    QMessageBox::warning(this, tr("udev rule"),
+    Modal::warning(tr("udev rule"),
         tr("Failed to install the udev rule — falling back to sudo.\n%1")
             .arg(QString::fromUtf8(proc.readAllStandardError()).trimmed()));
     return false;
@@ -893,24 +1013,18 @@ MainWindow::ElevationOutcome MainWindow::resolveElevation(bool passwordWasWrong)
 #ifdef Q_OS_LINUX
     // Offer the permanent fix first: a udev rule installed via pkexec.
     if (!passwordWasWrong && !m_udevOfferDeclined) {
-        QMessageBox box(this);
-        box.setIcon(QMessageBox::Question);
-        box.setWindowTitle(tr("Device access denied"));
-        box.setText(tr("Flashing needs access to the USB device."));
-        box.setInformativeText(tr(
-            "Installing a udev rule (recommended) grants permanent access to NXP "
-            "devices — no password will be needed again.\n\n"
-            "Alternatively, this flash can run via sudo with your password."));
-        QPushButton* installBtn = box.addButton(tr("Install udev rule"), QMessageBox::AcceptRole);
-        QPushButton* sudoBtn    = box.addButton(tr("Use sudo"),          QMessageBox::ActionRole);
-        box.addButton(QMessageBox::Cancel);
-        box.exec();
-
-        if (box.clickedButton() == installBtn) {
+        const QString text =
+            tr("Flashing needs access to the USB device.") + "\n\n" +
+            tr("Installing a udev rule (recommended) grants permanent access to NXP "
+               "devices — no password will be needed again.") + "\n\n" +
+            tr("Alternatively, this flash can run via sudo with your password.");
+        const int choice = Modal::choose(tr("Device access denied"), text,
+            {tr("Install udev rule"), tr("Use sudo")});
+        if (choice == 0) {
             if (installUdevRule())
                 return ElevationOutcome::Unprivileged;
             // Installation failed — fall through to the sudo prompt.
-        } else if (box.clickedButton() == sudoBtn) {
+        } else if (choice == 1) {
             m_udevOfferDeclined = true; // don't re-ask for every device this session
         } else {
             return ElevationOutcome::Aborted;

@@ -264,7 +264,7 @@ void DeviceItemWidget::flash(const QString& helperPath,
     m_worker->setElevation(!password.isEmpty(), password);
 
     if (!m_logDialog)
-        m_logDialog = new LogDialog(logTitle(), this);
+        ensureLogDialog();
     else
         m_logDialog->setStatus(tr("Flashing…"));
 
@@ -409,13 +409,16 @@ void DeviceItemWidget::onFlashFinished(bool success, const QString& err)
     }
 }
 
-void DeviceItemWidget::showLog()
+LogDialog* DeviceItemWidget::ensureLogDialog()
 {
     if (!m_logDialog)
         m_logDialog = new LogDialog(logTitle(), this);
-    m_logDialog->show();
-    m_logDialog->raise();
-    m_logDialog->activateWindow();
+    return m_logDialog;
+}
+
+void DeviceItemWidget::showLog()
+{
+    emit logRequested();
 }
 
 void DeviceItemWidget::setFlashingState(bool active)

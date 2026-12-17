@@ -12,6 +12,9 @@ protected:
 public:
     explicit LogDialog(const QString& deviceName, QWidget* parent = nullptr);
 
+    QSize sizeHint() const override;
+    QSize minimumSizeHint() const override;
+
 public slots:
     void appendLine(const QString& line);
     void setStatus(const QString& status);

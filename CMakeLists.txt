@@ -86,6 +86,7 @@ set(SOURCES
     main.cpp
     mainwindow.cpp
     combobox.cpp
+    overlay.cpp
     progressbar.cpp
     firmwarepreset.cpp
     firmwarefileswidget.cpp
@@ -101,6 +102,7 @@ set(SOURCES
 set(HEADERS
     mainwindow.h
     combobox.h
+    overlay.h
     progressbar.h
     firmwarepreset.h
     firmwarefileswidget.h

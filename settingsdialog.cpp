@@ -1,16 +1,15 @@
 #include "settingsdialog.h"
 #include "combobox.h"
+#include "overlay.h"
 
 #include <QCheckBox>
 #include <QComboBox>
 #include <QEvent>
 #include <QFileDialog>
 #include <QFormLayout>
-#include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
-#include <QMessageBox>
 #include <QPushButton>
 #include <QSettings>
 #include <QStandardPaths>
@@ -21,7 +20,6 @@ SettingsDialog::SettingsDialog(QWidget* parent)
     : QDialog(parent)
 {
     setWindowTitle(tr("Settings"));
-    setMinimumWidth(460);
     setupUi();
     loadFromSettings();
 }
@@ -29,58 +27,77 @@ SettingsDialog::SettingsDialog(QWidget* parent)
 void SettingsDialog::setupUi()
 {
     auto* root = new QVBoxLayout(this);
+    root->setContentsMargins(0, 0, 0, 0);
     root->setSpacing(12);
 
-    // --- Language ---
-    m_generalGroup    = new QGroupBox(tr("General"), this);
-    auto* otherGroup  = m_generalGroup;
-    auto* otherLayout = new QFormLayout(otherGroup);
+    // --- General ---
+    m_generalSection = new QWidget(this);
+    auto* generalLayout = new QVBoxLayout(m_generalSection);
+    generalLayout->setContentsMargins(0, 0, 0, 0);
+    generalLayout->setSpacing(10);
 
-    m_langCombo = new ComboBox(otherGroup);
+    m_generalTitle = new QLabel(tr("General"), m_generalSection);
+    m_generalTitle->setObjectName("modalSectionTitle");
+    generalLayout->addWidget(m_generalTitle);
+
+    auto* otherLayout = new QFormLayout;
+    otherLayout->setContentsMargins(0, 0, 0, 0);
+    otherLayout->setSpacing(10);
+    otherLayout->setRowWrapPolicy(QFormLayout::WrapAllRows);
+    otherLayout->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+
+    m_langCombo = new ComboBox(m_generalSection);
     m_langCombo->addItem("English", "en");
     m_langCombo->addItem("Русский", "ru");
-    m_langLabel = new QLabel(tr("Language:"), otherGroup);
+    m_langLabel = new QLabel(tr("Language:"), m_generalSection);
     otherLayout->addRow(m_langLabel, m_langCombo);
 
-    m_themeCombo = new ComboBox(otherGroup);
+    m_themeCombo = new ComboBox(m_generalSection);
     m_themeCombo->addItem(tr("System"),  "system");
     m_themeCombo->addItem(tr("Light"),   "light");
     m_themeCombo->addItem(tr("Dark"),    "dark");
-    m_themeLabel = new QLabel(tr("Appearance:"), otherGroup);
+    m_themeLabel = new QLabel(tr("Appearance:"), m_generalSection);
     otherLayout->addRow(m_themeLabel, m_themeCombo);
 
-    root->addWidget(otherGroup);
+    generalLayout->addLayout(otherLayout);
+    root->addWidget(m_generalSection);
 
     // --- Flash Logs ---
-    m_logsGroup      = new QGroupBox(tr("Flash Logs"), this);
-    auto* logsGroup  = m_logsGroup;
-    auto* logsLayout = new QVBoxLayout(logsGroup);
+    m_logsSection = new QWidget(this);
+    auto* logsLayout = new QVBoxLayout(m_logsSection);
+    logsLayout->setContentsMargins(0, 0, 0, 0);
+    logsLayout->setSpacing(10);
 
-    m_chkSaveLogs = new QCheckBox(tr("Save logs to file"), logsGroup);
+    m_logsTitle = new QLabel(tr("Flash Logs"), m_logsSection);
+    m_logsTitle->setObjectName("modalSectionTitle");
+    logsLayout->addWidget(m_logsTitle);
+
+    m_chkSaveLogs = new QCheckBox(tr("Save logs to file"), m_logsSection);
     logsLayout->addWidget(m_chkSaveLogs);
 
     auto* dirRow   = new QHBoxLayout;
-    m_logDirEdit   = new QLineEdit(logsGroup);
+    dirRow->setContentsMargins(0, 0, 0, 0);
+    dirRow->setSpacing(8);
+    m_logDirEdit   = new QLineEdit(m_logsSection);
     m_logDirEdit->setPlaceholderText(tr("Log directory…"));
-    m_logDirBrowse = new QPushButton(tr("Browse…"), logsGroup);
-    m_logDirBrowse->setFixedWidth(80);
+    m_logDirBrowse = new QPushButton(tr("Browse…"), m_logsSection);
     dirRow->addWidget(m_logDirEdit, 1);
     dirRow->addWidget(m_logDirBrowse);
     logsLayout->addLayout(dirRow);
-    root->addWidget(logsGroup);
+    root->addWidget(m_logsSection);
 
     m_deletePresets = new QPushButton(tr("Delete all presets"), this);
     connect(m_deletePresets, &QPushButton::clicked, this, [this]() {
-        if (QMessageBox::question(this, tr("Delete all presets"),
-                tr("Delete all saved firmware presets?"),
-                QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
+        if (!Modal::confirm(tr("Delete all presets"),
+                tr("Delete all saved firmware presets?")))
             return;
         emit deletePresetsRequested();
         m_deletePresets->setEnabled(false);
     });
 
-    root->addStretch();
+    root->addSpacing(4);
     root->addWidget(m_deletePresets, 0, Qt::AlignLeft);
+    root->addStretch();
 
     auto updateLogDirState = [this]() {
         m_logDirEdit->setEnabled(m_chkSaveLogs->isChecked());
@@ -144,14 +161,14 @@ void SettingsDialog::changeEvent(QEvent* event)
 void SettingsDialog::retranslateUi()
 {
     setWindowTitle(tr("Settings"));
-    m_generalGroup->setTitle(tr("General"));
+    m_generalTitle->setText(tr("General"));
     m_deletePresets->setText(tr("Delete all presets"));
     m_langLabel->setText(tr("Language:"));
     m_themeLabel->setText(tr("Appearance:"));
     m_themeCombo->setItemText(0, tr("System"));
     m_themeCombo->setItemText(1, tr("Light"));
     m_themeCombo->setItemText(2, tr("Dark"));
-    m_logsGroup->setTitle(tr("Flash Logs"));
+    m_logsTitle->setText(tr("Flash Logs"));
     m_chkSaveLogs->setText(tr("Save logs to file"));
     m_logDirEdit->setPlaceholderText(tr("Log directory…"));
     m_logDirBrowse->setText(tr("Browse…"));

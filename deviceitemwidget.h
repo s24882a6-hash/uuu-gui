@@ -36,6 +36,7 @@ public:
     // an empty one retries unprivileged (e.g. after installing a udev rule).
     void retryFlash(const QString& password);
     bool isElevated() const;
+    LogDialog* ensureLogDialog();
     // Abort with an error message (e.g. when the user cancels the password prompt).
     void abortFlash(const QString& message);
 
@@ -44,6 +45,7 @@ signals:
     void flashDone(bool success);
     void permissionDenied();   // device access denied — caller may elevate
     void authFailed();         // sudo password was wrong
+    void logRequested();       // open this device's log panel in the modal layer
 
 protected:
     void changeEvent(QEvent* event) override;
