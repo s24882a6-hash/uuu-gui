@@ -8,12 +8,20 @@
 
 struct UsbDevice {
     QString  busId;          // USB path e.g. "1:12" — exact value reported by libuuu
+    quint8   busNumber = 0;
+    quint8   address   = 0;
+    QString  portPath;       // physical port chain, e.g. "1-2.4" (same form as Linux sysfs)
     quint16  vendorId  = 0;
     quint16  productId = 0;
+    QString  chip;           // SoC from libuuu, e.g. "MX865"
+    QString  protocol;       // e.g. "SDPS:"
     QString  product;
     QString  serialNumber;
 
     QString displayName() const;
+    // Label for the physical USB socket: "1-2.4", falling back to "1:12".
+    QString portLabel() const;
+    QString tooltip() const;
 };
 
 // Detects NXP devices via libuuu ("uuu-helper list", exact path strings libuuu

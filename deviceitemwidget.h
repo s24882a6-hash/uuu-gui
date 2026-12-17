@@ -59,6 +59,7 @@ private:
     void setFlashingState(bool active);
     void retranslateUi();
     void ensureWorker();
+    QString logTitle() const;
 
     UsbDevice       m_device;
     QString         m_helperPath;
@@ -71,6 +72,7 @@ private:
 
     QCheckBox*   m_check     = nullptr;
     QLabel*      m_lblName   = nullptr;
+    QLabel*      m_lblPort   = nullptr;
     QLabel*      m_lblStatus = nullptr;
     QLabel*      m_lblPhase  = nullptr;
     QProgressBar* m_bar      = nullptr;

@@ -32,6 +32,19 @@ DeviceItemWidget::DeviceItemWidget(const UsbDevice& device, QWidget* parent)
     m_lblName->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     layout->addWidget(m_lblName, 1);
 
+    // Physical USB socket, e.g. "USB 1-2.4" — stable across re-enumeration
+    const QString port = device.portLabel();
+    if (!port.isEmpty()) {
+        m_lblPort = new QLabel(tr("USB %1").arg(port), this);
+        m_lblPort->setStyleSheet("color: gray; font-size: 11px;");
+        m_lblPort->setMinimumWidth(60);
+        m_lblPort->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        m_lblPort->setToolTip(device.tooltip());
+        layout->addWidget(m_lblPort);
+    }
+    if (!device.tooltip().isEmpty())
+        setToolTip(device.tooltip());
+
     m_lblStatus = new QLabel(tr("Idle"), this);
     m_lblStatus->setFixedWidth(80);
     layout->addWidget(m_lblStatus);
@@ -101,6 +114,13 @@ bool DeviceItemWidget::recentlyFinishedFlash() const
     return m_finishTimer.isValid() && m_finishTimer.elapsed() < 5000;
 }
 
+QString DeviceItemWidget::logTitle() const
+{
+    const QString port = m_device.portLabel();
+    return port.isEmpty() ? m_device.displayName()
+                          : QString("%1 · USB %2").arg(m_device.displayName(), port);
+}
+
 void DeviceItemWidget::ensureWorker()
 {
     if (m_worker) return;
@@ -130,7 +150,7 @@ void DeviceItemWidget::flash(const QString& helperPath,
     m_worker->setElevation(!password.isEmpty(), password);
 
     if (!m_logDialog)
-        m_logDialog = new LogDialog(m_device.displayName(), this);
+        m_logDialog = new LogDialog(logTitle(), this);
     else
         m_logDialog->setStatus(tr("Flashing…"));
 
@@ -145,16 +165,16 @@ void DeviceItemWidget::flash(const QString& helperPath,
         if (!dir.isEmpty() && QDir().mkpath(dir)) {
             // Sanitize a copy — replace() would mutate m_device.busId in place,
             // breaking the --path device filter on the next flash.
-            QString deviceId = m_device.serialNumber.isEmpty()
-                ? QString(m_device.busId).replace(':', '-')
-                : m_device.serialNumber;
+            QString deviceId = !m_device.serialNumber.isEmpty() ? m_device.serialNumber
+                             : !m_device.portPath.isEmpty()    ? m_device.portPath
+                                                               : QString(m_device.busId).replace(':', '-');
             QString ts   = QDateTime::currentDateTime().toString("yyyyMMdd_HHmmss");
             QString name = QString("flash_%1_%2.log").arg(deviceId, ts);
             m_logFile.setFileName(QDir(dir).filePath(name));
             if (m_logFile.open(QIODevice::WriteOnly | QIODevice::Text)) {
                 m_logStream.setDevice(&m_logFile);
                 m_logStream.setEncoding(QStringConverter::Utf8);
-                m_logStream << "=== Flash log: " << m_device.displayName()
+                m_logStream << "=== Flash log: " << logTitle()
                             << "  " << QDateTime::currentDateTime().toString(Qt::ISODate)
                             << " ===\n";
             }
@@ -278,7 +298,7 @@ void DeviceItemWidget::onFlashFinished(bool success, const QString& err)
 void DeviceItemWidget::showLog()
 {
     if (!m_logDialog)
-        m_logDialog = new LogDialog(m_device.displayName(), this);
+        m_logDialog = new LogDialog(logTitle(), this);
     m_logDialog->show();
     m_logDialog->raise();
     m_logDialog->activateWindow();

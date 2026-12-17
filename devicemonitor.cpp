@@ -4,9 +4,24 @@
 #include <QProcess>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QStringList>
 
 #ifdef HAVE_LIBUSB
 #  include <libusb.h>
+
+// "1-2.4" — bus number plus the chain of hub port numbers, the same form
+// Linux sysfs uses. Unlike "bus:addr" it identifies the physical socket and
+// survives the USB re-enumeration that follows a boot/flash.
+static QString usbPortPath(libusb_device* dev)
+{
+    uint8_t ports[8] = {};
+    const int n = libusb_get_port_numbers(dev, ports, sizeof(ports));
+    if (n <= 0) return {};
+    QString path = QString::number(libusb_get_bus_number(dev));
+    for (int i = 0; i < n; ++i)
+        path += (i == 0 ? '-' : '.') + QString::number(ports[i]);
+    return path;
+}
 #endif
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -18,16 +33,40 @@ QString UsbDevice::displayName() const
     QString name;
     if (!product.isEmpty())
         name = product;
+    else if (!chip.isEmpty())
+        name = QString("NXP %1").arg(chip);
     else
         name = QString("NXP %1:%2").arg(vendorId, 4, 16, QLatin1Char('0'))
                                     .arg(productId, 4, 16, QLatin1Char('0'));
 
     if (!serialNumber.isEmpty())
         name += QString(" [%1]").arg(serialNumber);
-    else
+    else if (!portPath.isEmpty())
+        name += QString(" [%1]").arg(portPath);
+    else if (!busId.isEmpty())
         name += QString(" [%1]").arg(busId);
 
     return name;
+}
+
+QString UsbDevice::portLabel() const
+{
+    return portPath.isEmpty() ? busId : portPath;
+}
+
+QString UsbDevice::tooltip() const
+{
+    QStringList parts;
+    if (!portPath.isEmpty())
+        parts << QObject::tr("USB bus %1, port %2").arg(busNumber)
+                                                    .arg(portPath.section('-', 1));
+    if (!busId.isEmpty())
+        parts << QObject::tr("address %1").arg(busId);
+    if (!chip.isEmpty())
+        parts << chip + (protocol.isEmpty() ? QString() : " " + protocol);
+    if (!serialNumber.isEmpty())
+        parts << QObject::tr("serial %1").arg(serialNumber);
+    return parts.join(QStringLiteral(" · "));
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -84,6 +123,8 @@ QList<UsbDevice> DeviceMonitorThread::parseHelperList(const QByteArray& output)
         dev.busId        = path;
         dev.vendorId     = vid;
         dev.productId    = static_cast<quint16>(obj.value("pid").toInt());
+        dev.chip         = obj.value("chip").toString();
+        dev.protocol     = obj.value("pro").toString();
         dev.serialNumber = obj.value("serial").toString();
 
         devices << dev;
@@ -91,6 +132,34 @@ QList<UsbDevice> DeviceMonitorThread::parseHelperList(const QByteArray& output)
 
     return devices;
 }
+
+#ifdef HAVE_LIBUSB
+// The helper only reports "bus:addr"; fill in the physical port chain from
+// libusb so the UI can show which socket the board is plugged into.
+static void enrichPortPaths(QMap<QString, UsbDevice>& devices)
+{
+    if (devices.isEmpty()) return;
+
+    libusb_context* ctx = nullptr;
+    if (libusb_init(&ctx) < 0) return;
+
+    libusb_device** list = nullptr;
+    const ssize_t count = libusb_get_device_list(ctx, &list);
+
+    for (ssize_t i = 0; i < count; ++i) {
+        const quint8 bus  = libusb_get_bus_number(list[i]);
+        const quint8 addr = libusb_get_device_address(list[i]);
+        auto it = devices.find(QString("%1:%2").arg(bus).arg(addr));
+        if (it == devices.end()) continue;
+        it->busNumber = bus;
+        it->address   = addr;
+        it->portPath  = usbPortPath(list[i]);
+    }
+
+    if (list) libusb_free_device_list(list, 1);
+    libusb_exit(ctx);
+}
+#endif
 
 QMap<QString, UsbDevice> DeviceMonitorThread::scanViaHelper()
 {
@@ -118,6 +187,9 @@ QMap<QString, UsbDevice> DeviceMonitorThread::scanViaHelper()
     QMap<QString, UsbDevice> result;
     for (const UsbDevice& dev : parseHelperList(proc.readAllStandardError()))
         result[dev.busId] = dev;
+#ifdef HAVE_LIBUSB
+    enrichPortPaths(result);
+#endif
     return result;
 }
 
@@ -144,6 +216,9 @@ QMap<QString, UsbDevice> DeviceMonitorThread::scanViaLibusb()
 
         UsbDevice dev;
         dev.busId      = id;
+        dev.busNumber  = bus;
+        dev.address    = addr;
+        dev.portPath   = usbPortPath(list[i]);
         dev.vendorId   = desc.idVendor;
         dev.productId  = desc.idProduct;
 
