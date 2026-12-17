@@ -1,0 +1,76 @@
+<?xml version='1.0' encoding='utf-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>UUU — white border with inward glow</title>
+  <desc>Concentric UUU monogram. Base strokes 44px, clear gaps 32px, radii 232/156/80px. Uniform 1.08 scale; core bounds (192.32,217.16)-(831.68,806.84), vertically centered within the tile with 177.16px top and bottom clearance.</desc>
+  <metadata id="layout-metrics">{"scale":1.08,"source_core_bounds":[216,230,808,776],"source_core_center":[512,503],"target_core_center":[512,512],"core_bounds":[192.32,217.16,831.68,806.84],"tile_bounds":[40,40,984,984],"top_bottom_clearance":177.16}</metadata>
+  <defs>
+    <clipPath id="tile-clip" clipPathUnits="userSpaceOnUse">
+      <rect x="40" y="40" width="944" height="944" rx="200" />
+    </clipPath>
+    <filter id="border-inner-glow" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="24" result="wide" />
+      <feComponentTransfer in="wide" result="wide-dim">
+        <feFuncA type="linear" slope="0.45" />
+      </feComponentTransfer>
+      <feGaussianBlur in="SourceGraphic" stdDeviation="8" result="near" />
+      <feComponentTransfer in="near" result="near-dim">
+        <feFuncA type="linear" slope="0.55" />
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode in="wide-dim" />
+        <feMergeNode in="near-dim" />
+      </feMerge>
+    </filter>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0c0c0c" />
+      <stop offset="0.35" stop-color="#050505" />
+      <stop offset="1" stop-color="#020202" />
+    </linearGradient>
+    <filter id="letter-glow" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="12" result="soft" />
+      <feComponentTransfer in="soft" result="soft-dim">
+        <feFuncA type="linear" slope="0.36" />
+      </feComponentTransfer>
+      <feGaussianBlur in="SourceGraphic" stdDeviation="4" result="near" />
+      <feComponentTransfer in="near" result="near-dim">
+        <feFuncA type="linear" slope="0.5" />
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode in="soft-dim" />
+        <feMergeNode in="near-dim" />
+      </feMerge>
+    </filter>
+    <g id="monogram">
+      <g fill="none" stroke-width="44" stroke-linecap="butt">
+        <path id="outer-u" stroke="#F5F5F5" d="M238 230 V522 A232 232 0 0 0 470 754 H554 A232 232 0 0 0 786 522 V230" />
+        <path id="middle-u" stroke="#ADADAD" d="M314 230 V522 A156 156 0 0 0 470 678 H554 A156 156 0 0 0 710 522 V230" />
+        <path id="inner-u" stroke="#7C7C7C" d="M390 230 V522 A80 80 0 0 0 470 602 H554 A80 80 0 0 0 634 522 V230" />
+      </g>
+    </g>
+    <radialGradient id="top-light" gradientUnits="userSpaceOnUse" cx="512" cy="72" r="600" gradientTransform="translate(0 27.36) scale(1 0.62)">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.14" />
+      <stop offset="0.38" stop-color="#ffffff" stop-opacity="0.095" />
+      <stop offset="0.78" stop-color="#ffffff" stop-opacity="0.022" />
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="top-rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.1" />
+      <stop offset="0.2" stop-color="#ffffff" stop-opacity="0.025" />
+      <stop offset="0.5" stop-color="#ffffff" stop-opacity="0" />
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0" />
+    </linearGradient>
+  </defs>
+  <g transform="translate(512 512) scale(1.0847457627118644) translate(-512 -512)">
+    <rect x="40" y="40" width="944" height="944" rx="200" fill="url(#tile)" />
+    <rect x="40" y="40" width="944" height="944" rx="200" fill="url(#top-light)" />
+    <rect x="40.75" y="40.75" width="942.5" height="942.5" rx="199.25" fill="none" stroke="url(#top-rim)" stroke-width="1.5" />
+    <g clip-path="url(#tile-clip)">
+      <use href="#tile-border" filter="url(#border-inner-glow)" />
+    </g>
+    <rect id="tile-border" x="43" y="43" width="938" height="938" rx="197" fill="none" stroke="#bbbbbb" stroke-width="6" />
+    <g id="monogram-placement" transform="translate(512 512) scale(1.08) translate(-512 -503)">
+      <use href="#monogram" filter="url(#letter-glow)" />
+      <use href="#monogram" />
+    </g>
+  </g>
+</svg>

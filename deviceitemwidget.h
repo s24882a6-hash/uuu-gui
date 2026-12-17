@@ -25,6 +25,8 @@ public:
     bool isFlashing() const;
     // True shortly after a flash ended — the device is likely re-enumerating.
     bool recentlyFinishedFlash() const;
+    // Desktop list rows are separated by a hairline except the last one.
+    void setLastInList(bool last);
 
     void flash(const QString& helperPath,
                const FirmwarePreset& preset,
@@ -60,6 +62,7 @@ private slots:
 
 private:
     void rebuildLayout(bool compact);
+    void updateContainerStyle();
     void setFlashingState(bool active);
     void retranslateUi();
     void ensureWorker();
@@ -67,6 +70,7 @@ private:
 
     UsbDevice       m_device;
     bool            m_compact   = false;
+    bool            m_lastInList = false;
     QString         m_helperPath;
     FlashWorker*    m_worker    = nullptr;
     LogDialog*      m_logDialog = nullptr;

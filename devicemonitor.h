@@ -17,6 +17,7 @@ struct UsbDevice {
     QString  protocol;       // e.g. "SDPS:"
     QString  product;
     QString  serialNumber;
+    QString  androidName;    // Android UsbManager device name (e.g. /dev/bus/usb/001/002)
 
     QString displayName() const;
     // Label for the physical USB socket: "1-2.4", falling back to "1:12".
@@ -51,6 +52,9 @@ protected:
 private:
     QMap<QString, UsbDevice> scanViaHelper();
     QMap<QString, UsbDevice> scanViaLibusb();
+#ifdef Q_OS_ANDROID
+    QMap<QString, UsbDevice> scanViaAndroid();
+#endif
     // Passive libusb enumeration: "bus:addr" keys of NXP devices, no opens.
     static QSet<QString> passiveNxpSet();
     static bool isNxpDevice(quint16 vid);

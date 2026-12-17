@@ -15,6 +15,7 @@
 | macOS | `UUUFlashTool.icns` | Копируется в `Contents/Resources`; указан в `CFBundleIconFile`. |
 | Windows | `UUUFlashTool.ico` | 15 кадров RGBA 32-bit, подключены через `UUUFlashTool.rc`. |
 | Linux | `png/*.png` | CMake устанавливает PNG в `share/icons/hicolor/<size>x<size>/apps/UUUFlashTool.png` и `.desktop` в `share/applications`. |
+| Android | `android/res/mipmap-*`, `android/res/drawable/ic_launcher_*`, `mipmap-anydpi-v26/ic_launcher.xml` | Adaptive icon для API 26+ (фон во весь 108 dp, монограмма в 66 dp safe zone, monochrome-слой для themed icons) и legacy PNG 48–192 px для API 24–25. |
 
 macOS получает обычные и Retina-слоты 16, 32, 128, 256, 512 pt: десять PNG от 16 до 1024 px. [Формат iconset Apple](https://developer.apple.com/library/archive/documentation/Xcode/Reference/xcode_ref-Asset_Catalog_Format/IconSetType.html), [конвертация через iconutil](https://developer.apple.com/library/archive/documentation/GraphicsAnimation/Conceptual/HighResolutionOSX/Optimizing/Optimizing.html). Для существующего Qt/CMake bundle сохранён формат ICNS. Текущие [Apple HIG](https://developer.apple.com/design/human-interface-guidelines/app-icons/) также допускают несоставное изображение; миграция в Icon Composer не требуется для этой замены.
 
@@ -23,6 +24,16 @@ macOS получает обычные и Retina-слоты 16, 32, 128, 256, 512
 Windows ICO содержит 16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 128 и 256 px. Каждый кадр отрисован из SVG отдельно. Набор включает минимальные размеры и дополнительные масштабы DPI из [рекомендаций Microsoft](https://learn.microsoft.com/en-us/windows/apps/design/iconography/app-icon-construction).
 
 Для Linux экспортированы PNG 16, 20, 22, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 128, 256, 512 и 1024 px. PNG — рекомендуемый растровый формат; `hicolor` — стандартное место для значков приложений, включая обязательный минимум 48 px: [freedesktop Icon Theme Specification](https://specifications.freedesktop.org/icon-theme/latest/). AppImage использует тот же кадр 256 px; deb/rpm включают весь установленный набор.
+
+## Android
+
+Иконка генерируется из того же [UUUFlashTool.svg](UUUFlashTool.svg) (`icons/generate.py`):
+
+- `android/res/drawable/ic_launcher_background.xml` — вектор 108×108 dp: тёмный градиент плитки на весь холст без скруглений (маску задаёт лаунчер).
+- `android/res/drawable/ic_launcher_foreground.xml` — вектор 108×108 dp с тремя U; монограмма шириной 56 dp отрисована вокруг центра и целиком лежит в безопасной зоне 66 dp, без плитки, рамки и свечения.
+- `android/res/drawable/ic_launcher_monochrome.xml` — тот же знак одним цветом для themed icons Android 13+.
+- `android/res/mipmap-anydpi-v26/ic_launcher.xml` — `<adaptive-icon>` со всеми тремя слоями.
+- `android/res/mipmap-{mdpi..xxxhdpi}/ic_launcher.png` — legacy-растр 48–192 px (API 24–25) из `UUUFlashTool-android.svg`, где плитка равномерно растянута на 1024 px.
 
 ## Qt
 

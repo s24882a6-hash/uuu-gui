@@ -10,6 +10,8 @@
 // The helper links libuuu and emits structured JSON progress on stdout, so this
 // class no longer scrapes human-readable text or tracks USB re-enumeration —
 // libuuu re-finds the device by serial on its own.
+class AndroidFlashRunner;
+
 class FlashWorker : public QObject
 {
     Q_OBJECT
@@ -71,4 +73,5 @@ private:
     bool               m_cancelRequested   = false;
     QString            m_lastError;
     QByteArray         m_lineBuffer;
+    AndroidFlashRunner* m_runner = nullptr;
 };

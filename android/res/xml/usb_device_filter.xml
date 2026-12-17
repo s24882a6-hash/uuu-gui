@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Devices that should offer this app when plugged in: i.MX recovery (SDP) and
+     the fastboot/gadget IDs a board re-enumerates as while flashing.
+     Values are decimal; they mirror vendorids.h. -->
+<resources>
+    <usb-device vendor-id="8137"  /> <!-- 0x1fc9 NXP SDP/SDPS -->
+    <usb-device vendor-id="5538"  /> <!-- 0x15a2 Freescale / old NXP SDP -->
+    <usb-device vendor-id="1317"  /> <!-- 0x0525 Linux USB gadget (SPL/fastboot) -->
+    <usb-device vendor-id="1155"  /> <!-- 0x0483 STMicroelectronics (fastboot) -->
+    <usb-device vendor-id="6353"  /> <!-- 0x18d1 Google (fastboot) -->
+    <usb-device vendor-id="12310" /> <!-- 0x3016 Boundary Devices (SPL) -->
+    <usb-device vendor-id="1647"  /> <!-- 0x066f SigmaTel (i.MX28 recovery) -->
+</resources>

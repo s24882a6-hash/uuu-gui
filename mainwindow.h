@@ -8,6 +8,8 @@
 class QGroupBox;
 class QComboBox;
 class QCheckBox;
+class QFrame;
+class ToggleSwitch;
 class QSplitter;
 class FirmwareFilesWidget;
 class QLabel;
@@ -58,10 +60,16 @@ private:
     void setupUi();
     QWidget* makePresetsPanel();
     QWidget* makeDevicesPanel();
+    QWidget* makeMobilePresetCard();
+    QWidget* makeMobileOptionsCard();
+    void showPresetSheet();
+    void updateMobilePresetSummary();
+    void setEmptyStateVisible(bool visible);
     // Narrow (phone) widths stack the two cards in a single scroll column;
     // wide widths keep the horizontal splitter.
     void applyResponsiveLayout(bool narrow);
     void updateDevicesScrollHeight();
+    void updateDeviceItemBorders();
 
     // --- Persistence ---
     void loadSettings();
@@ -105,12 +113,24 @@ private:
     OverlayHost* m_overlay           = nullptr;
     QScrollArea* m_mobileScroll      = nullptr;
     QVBoxLayout* m_mobileLayout      = nullptr;
+    QVBoxLayout* m_rootLayout        = nullptr;
     QScrollArea* m_devicesScroll     = nullptr;
     QWidget*     m_devicesContainer  = nullptr;
     bool         m_narrow            = false;
     QList<int>   m_wideSizes;
     QGroupBox*   m_groupPresets     = nullptr;
     QGroupBox*   m_groupDevices     = nullptr;
+    QWidget*     m_mobilePresetCard = nullptr;
+    QFrame*      m_mobileOptionsCard= nullptr;
+    QLabel*      m_mobilePresetsTitle = nullptr;
+    QPushButton* m_mobilePresetRow  = nullptr;
+    QLabel*      m_mobilePresetName = nullptr;
+    QPushButton* m_mobileBtnSettings  = nullptr;
+    QLabel*      m_mobileOptAutoLbl   = nullptr;
+    QLabel*      m_mobileOptRebootLbl = nullptr;
+    ToggleSwitch* m_swAutoFlash     = nullptr;
+    ToggleSwitch* m_swRebootAfter   = nullptr;
+    QWidget*     m_emptyState       = nullptr;
     QComboBox*   m_presetCombo      = nullptr;
     FirmwareFilesWidget* m_presetFiles = nullptr;
     QPushButton* m_btnAdd           = nullptr;

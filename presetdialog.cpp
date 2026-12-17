@@ -8,7 +8,7 @@
 #include <QPushButton>
 #include <QLabel>
 #include <QSpinBox>
-#include <QFileDialog>
+#include "filebrowser.h"
 #include <QDialogButtonBox>
 #include <QFileInfo>
 #include <QDateTime>
@@ -144,15 +144,23 @@ void PresetDialog::setupUi()
     connect(m_rdEmmc,    &QRadioButton::toggled, this, &PresetDialog::onTypeChanged);
     connect(m_rdEmmc4g,  &QRadioButton::toggled, this, &PresetDialog::onTypeChanged);
 
-    auto browseFile = [this](QLineEdit* field, const QString& title) {
-        return [this, field, title]() {
-            QString path = QFileDialog::getOpenFileName(this, title, field->text());
+    auto browseFile = [this](QLineEdit* field, const QString& title,
+                             const QStringList& filters) {
+        return [this, field, title, filters]() {
+            QString path = FileBrowser::getOpenFileName(this, title, field->text(), filters);
             if (!path.isEmpty()) field->setText(path);
         };
     };
-    connect(m_btnBin4g, &QPushButton::clicked, this, browseFile(m_bin4gPath, tr("Select 4G init file")));
-    connect(m_btnBin,   &QPushButton::clicked, this, browseFile(m_binPath,   tr("Select boot file")));
-    connect(m_btnWic,   &QPushButton::clicked, this, browseFile(m_wicPath,   tr("Select image file")));
+    const QStringList bootFilters = {QStringLiteral("*.bin"), QStringLiteral("*.imx")};
+    const QStringList imageFilters = {QStringLiteral("*.wic"), QStringLiteral("*.wic.zst"),
+                                      QStringLiteral("*.zst"), QStringLiteral("*.bz2"),
+                                      QStringLiteral("*.gz")};
+    connect(m_btnBin4g, &QPushButton::clicked, this,
+            browseFile(m_bin4gPath, tr("Select 4G init file"), bootFilters));
+    connect(m_btnBin,   &QPushButton::clicked, this,
+            browseFile(m_binPath,   tr("Select boot file"), bootFilters));
+    connect(m_btnWic,   &QPushButton::clicked, this,
+            browseFile(m_wicPath,   tr("Select image file"), imageFilters));
     connect(m_name,      &QLineEdit::textChanged, this, &PresetDialog::validate);
     connect(m_bin4gPath, &QLineEdit::textChanged, this, &PresetDialog::validate);
     connect(m_binPath,   &QLineEdit::textChanged, this, &PresetDialog::validate);

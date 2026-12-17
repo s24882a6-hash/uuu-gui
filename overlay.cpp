@@ -16,8 +16,11 @@
 #include <QTimer>
 #include <QVBoxLayout>
 
+#include <atomic>
+
 namespace {
 OverlayHost* s_instance = nullptr;
+std::atomic<bool> s_open{false};
 }
 
 OverlayHost::OverlayHost(QWidget* parent)
@@ -33,6 +36,13 @@ OverlayHost::OverlayHost(QWidget* parent)
     cardLayout->setContentsMargins(18, 16, 18, 18);
     cardLayout->setSpacing(12);
 
+    // Material 3 drag handle, shown only in modal bottom-sheet mode.
+    m_handle = new QFrame(m_card);
+    m_handle->setObjectName("sheetHandle");
+    m_handle->setFixedSize(32, 4);
+    m_handle->hide();
+    cardLayout->addWidget(m_handle, 0, Qt::AlignHCenter);
+
     auto* header = new QHBoxLayout;
     header->setContentsMargins(0, 0, 0, 0);
     header->setSpacing(6);
@@ -41,7 +51,7 @@ OverlayHost::OverlayHost(QWidget* parent)
     m_title->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     header->addWidget(m_title, 1);
 
-    m_close = new QPushButton(QStringLiteral("\u2715"), m_card); // ✕
+    m_close = new QPushButton(QStringLiteral("\u00D7"), m_card); // ×
     m_close->setObjectName("modalClose");
     m_close->setFlat(true);
     m_close->setCursor(Qt::PointingHandCursor);
@@ -66,6 +76,11 @@ OverlayHost* OverlayHost::instance()
     return s_instance;
 }
 
+bool OverlayHost::anyOpen()
+{
+    return s_open.load();
+}
+
 bool OverlayHost::isOpen() const
 {
     return !m_stack.isEmpty();
@@ -74,6 +89,14 @@ bool OverlayHost::isOpen() const
 QWidget* OverlayHost::panel() const
 {
     return m_stack.isEmpty() ? nullptr : m_stack.last().panel;
+}
+
+bool OverlayHost::hasBottomSheet() const
+{
+    for (const Entry& e : m_stack)
+        if (e.panel && e.panel->property("bottomSheet").toBool())
+            return true;
+    return false;
 }
 
 void OverlayHost::open(QWidget* panel, bool dismissOnScrim, bool owned)
@@ -90,6 +113,7 @@ void OverlayHost::open(QWidget* panel, bool dismissOnScrim, bool owned)
 
     m_stack.push_back({panel, dismissOnScrim, owned});
     showTop();
+    s_open = true;
     setVisible(true);
     raise();
     setFocus();
@@ -101,7 +125,12 @@ void OverlayHost::showTop()
         hide();
         return;
     }
-    if (QWidget* old = m_scroll->takeWidget()) {
+    if (QWidget* old = m_scroll->widget()) {
+        // Clear focus first: taking the widget out while one of its children is
+        // focused makes QScrollArea::focusNextPrevChild() crash in Qt.
+        old->clearFocus();
+        setFocus(Qt::OtherFocusReason);
+        m_scroll->takeWidget();
         old->removeEventFilter(this);
         old->hide();
         old->setParent(this);
@@ -126,6 +155,8 @@ void OverlayHost::close()
     const Entry e = m_stack.takeLast();
     QWidget* top = e.panel;
     if (m_scroll->widget() == top) {
+        top->clearFocus();
+        setFocus(Qt::OtherFocusReason);
         m_scroll->takeWidget();
         top->removeEventFilter(this);
         top->hide();
@@ -133,8 +164,10 @@ void OverlayHost::close()
     }
     if (!m_stack.isEmpty())
         showTop();
-    else
+    else {
+        s_open = false;
         hide();
+    }
 
     emit panelClosed(top);
     if (e.owned)
@@ -158,17 +191,37 @@ void OverlayHost::layoutCard()
     // Full-page presentation is a narrow-screen (mobile) behaviour only; on
     // desktop the same panels stay centered modal cards.
     const bool pageMode = compact && m_stack.last().panel->property("fullPage").toBool();
+    // Modal bottom sheet (Material 3): full-width, anchored to the bottom on
+    // compact widths, at most half the screen height with internal scrolling.
+    const bool sheetMode = compact && m_stack.last().panel->property("bottomSheet").toBool();
+    if (m_scroll)
+        m_scroll->setVerticalScrollBarPolicy(sheetMode ? Qt::ScrollBarAlwaysOff
+                                                       : Qt::ScrollBarAsNeeded);
 
     if (m_card->property("page").toBool() != pageMode) {
         m_card->setProperty("page", pageMode);
         m_card->style()->unpolish(m_card);
         m_card->style()->polish(m_card);
     }
+    if (m_card->property("sheet").toBool() != sheetMode) {
+        m_card->setProperty("sheet", sheetMode);
+        m_card->style()->unpolish(m_card);
+        m_card->style()->polish(m_card);
+    }
+    if (m_handle)
+        m_handle->setVisible(sheetMode);
     if (pageMode) {
         // Keep a readable column on wide windows, full width on phones.
         const int hpad = compact ? 18 : qMax(18, (W - 720) / 2);
         m_card->layout()->setContentsMargins(hpad, 16, hpad, 20);
         m_card->setGeometry(0, 0, W, H);
+        return;
+    }
+    if (sheetMode) {
+        m_card->layout()->setContentsMargins(16, 12, 16, 20);
+        const int maxSheet = qMax(200, H / 2);
+        const int sh = qBound(qMin(160, maxSheet), hint.height() + kChrome + 16, maxSheet);
+        m_card->setGeometry(0, H - sh, W, sh);
         return;
     }
     m_card->layout()->setContentsMargins(18, 16, 18, 18);
@@ -200,7 +253,9 @@ void OverlayHost::mousePressEvent(QMouseEvent* event)
     // (mobile) layouts the backdrop does not close it. Clicks that bubbled up
     // from inside the card never dismiss it either.
     const bool insideCard = m_card->geometry().contains(event->pos());
-    if (width() >= 600 && !insideCard && !m_stack.isEmpty())
+    const bool sheet = !m_stack.isEmpty() &&
+                       m_stack.last().panel->property("bottomSheet").toBool();
+    if ((width() >= 600 || sheet) && !insideCard && !m_stack.isEmpty())
         close();
     event->accept();
 }

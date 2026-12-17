@@ -5,7 +5,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QEvent>
-#include <QFileDialog>
+#include "filebrowser.h"
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -176,7 +176,7 @@ void SettingsDialog::retranslateUi()
 
 void SettingsDialog::browseLogDir()
 {
-    QString dir = QFileDialog::getExistingDirectory(this, tr("Select log directory"),
+    QString dir = FileBrowser::getExistingDirectory(this, tr("Select log directory"),
                                                     m_logDirEdit->text());
     if (!dir.isEmpty())
         m_logDirEdit->setText(dir);

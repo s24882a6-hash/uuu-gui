@@ -1,5 +1,8 @@
 #include "devicemonitor.h"
 #include "vendorids.h"
+#ifdef Q_OS_ANDROID
+#include "androidusb.h"
+#endif
 #include <QMap>
 #include <QProcess>
 #include <QJsonDocument>
@@ -243,6 +246,74 @@ QMap<QString, UsbDevice> DeviceMonitorThread::scanViaLibusb()
 #endif
 }
 
+#ifdef Q_OS_ANDROID
+// Chip/protocol names matching libuuu's built-in config table (libuuu/config.cpp).
+static void describeNxp(quint16 vid, quint16 pid, QString* chip, QString* proto)
+{
+    struct Row { quint16 vid; quint16 pid; const char* proto; const char* chip; };
+    static const Row rows[] = {
+        {0x1fc9, 0x012f, "SDPS:", "MX8QXP"}, {0x1fc9, 0x0129, "SDPS:", "MX8QM"},
+        {0x1fc9, 0x0147, "SDPS:", "MX8DXL"}, {0x15a2, 0x004f, "SDPS:", "MX28"},
+        {0x1fc9, 0x013e, "SDPS:", "MX815"},  {0x1fc9, 0x0146, "SDPS:", "MX865"},
+        {0x1fc9, 0x014a, "SDPS:", "MX8ULP"}, {0x1fc9, 0x014b, "SDPS:", "MX8ULP"},
+        {0x1fc9, 0x014e, "SDPS:", "MX93"},   {0x1fc9, 0x0159, "SDPS:", "MX91"},
+        {0x1fc9, 0x015d, "SDPS:", "MX95"},   {0x1fc9, 0x015c, "SDPS:", "MX95"},
+        {0x1fc9, 0x0027, "SDPS:", "MX943"},  {0x1fc9, 0x0028, "SDPS:", "MX952"},
+        {0x15a2, 0x0076, "SDP:",  "MX7D"},   {0x15a2, 0x0054, "SDP:",  "MX6Q"},
+        {0x15a2, 0x0061, "SDP:",  "MX6D"},   {0x15a2, 0x0063, "SDP:",  "MX6SL"},
+        {0x15a2, 0x0071, "SDP:",  "MX6SX"},  {0x15a2, 0x007d, "SDP:",  "MX6UL"},
+        {0x15a2, 0x0080, "SDP:",  "MX6ULL"}, {0x1fc9, 0x0128, "SDP:",  "MX6SLL"},
+        {0x1fc9, 0x0126, "SDP:",  "MX7ULP"}, {0x1fc9, 0x0135, "SDP:",  "MXRT106X"},
+        {0x1fc9, 0x0134, "SDP:",  "MX8MM"},  {0x1fc9, 0x012b, "SDP:",  "MX8MQ"},
+        {0x0525, 0xb4a4, "SDPU:", "SPL"},    {0x1fc9, 0x0151, "SDPV:", "SPL1"},
+        {0x3016, 0x1001, "SDPU:", "SPL"},    {0x066f, 0x9afe, "FBK:",  ""},
+        {0x066f, 0x9bff, "FBK:",  ""},       {0x1fc9, 0x0153, "FBK:",  ""},
+        {0x0525, 0xa4a5, "FB:",   ""},       {0x18d1, 0x0d02, "FB:",   ""},
+        {0x3016, 0x0001, "FB:",   ""},       {0x1fc9, 0x0152, "FB:",   ""},
+        {0x0483, 0x0afb, "FB:",   ""},
+    };
+    for (const Row& r : rows) {
+        if (r.vid == vid && r.pid == pid) {
+            if (chip)  *chip = QString::fromLatin1(r.chip);
+            if (proto) *proto = QString::fromLatin1(r.proto);
+            return;
+        }
+    }
+}
+
+QMap<QString, UsbDevice> DeviceMonitorThread::scanViaAndroid()
+{
+    QMap<QString, UsbDevice> result;
+    for (const AndroidUsb::Device& d : AndroidUsb::list()) {
+        if (!isNxpDevice(d.vid)) continue;
+
+        // "/dev/bus/usb/001/002" -> bus 1, address 2
+        int bus = 0, addr = 0;
+        const QStringList parts = d.name.split('/');
+        if (parts.size() >= 2) {
+            bus  = parts.at(parts.size() - 2).toInt();
+            addr = parts.at(parts.size() - 1).toInt();
+        }
+        const QString id = bus && addr ? QString("%1:%2").arg(bus).arg(addr) : d.name;
+
+        UsbDevice dev;
+        dev.busId         = id;
+        dev.busNumber     = static_cast<quint8>(bus);
+        dev.address       = static_cast<quint8>(addr);
+        dev.androidName   = d.name;
+        dev.vendorId      = d.vid;
+        dev.productId     = d.pid;
+        dev.serialNumber  = d.serial;
+        describeNxp(d.vid, d.pid, &dev.chip, &dev.protocol);
+        result[id] = dev;
+
+        if (!d.granted)
+            AndroidUsb::requestPermission(d.name);
+    }
+    return result;
+}
+#endif
+
 QSet<QString> DeviceMonitorThread::passiveNxpSet()
 {
     QSet<QString> result;
@@ -279,6 +350,22 @@ void DeviceMonitorThread::run()
     int cyclesSinceHelperScan = 0;
 
     while (!m_stop) {
+#ifdef Q_OS_ANDROID
+        static bool androidInited = false;
+        if (!androidInited) { AndroidUsb::init(); androidInited = true; }
+        QMap<QString, UsbDevice> current = scanViaAndroid();
+
+        for (auto it = current.cbegin(); it != current.cend(); ++it)
+            if (!known.contains(it.key()))
+                emit deviceConnected(it.value());
+        for (auto it = known.cbegin(); it != known.cend(); ++it)
+            if (!current.contains(it.key()))
+                emit deviceDisconnected(it.key());
+        known = current;
+        msleep(500);
+        continue;
+#endif
+#ifndef Q_OS_ANDROID
         QString helperPath;
         { QMutexLocker lk(&m_helperMutex); helperPath = m_helperPath; }
 
@@ -344,6 +431,7 @@ void DeviceMonitorThread::run()
 
         known = current;
         msleep(500);
+#endif
     }
 }
 

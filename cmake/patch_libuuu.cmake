@@ -7,6 +7,13 @@
 # only needs to define GIT_VERSION, so we drop a static one and rewrite the
 # command to a portable `cmake -E copy`.
 #
+# On Android (ANDROID_APP=TRUE) we also apply the "platform devices" support:
+# an Android app cannot enumerate /dev/bus/usb, so libuuu takes devices handed
+# to it as file descriptors by android.hardware.usb.UsbManager and wraps them
+# with libusb_wrap_sys_device(). See patches/libuuu/usbplatform.h. The http.cpp
+# change guards the Basic-auth header behind UUUSSL (there is no OpenSSL in the
+# Android build).
+#
 # Run as a FetchContent PATCH_COMMAND with the working directory at the
 # mfgtools source root. Idempotent: re-running finds nothing to replace.
 
@@ -26,3 +33,17 @@ string(REPLACE
   t "${t}")
 
 file(WRITE "${cml}" "${t}")
+
+if(ANDROID_APP)
+  set(patch_dir "${CMAKE_CURRENT_LIST_DIR}/../patches/libuuu")
+  file(COPY_FILE "${patch_dir}/usbplatform.h" "libuuu/usbplatform.h")
+  file(COPY_FILE "${patch_dir}/usbhotplug.cpp" "libuuu/usbhotplug.cpp")
+
+  set(http_cpp "libuuu/http.cpp")
+  file(READ "${http_cpp}" h)
+  string(REPLACE
+    "\t\tif (!up.first.empty())\n\t\t\trequest += \"Authorization: Basic \" + base64_encode(userpd) + \"\\r\\n\";"
+    "\t\tif (!up.first.empty())\n#ifdef UUUSSL\n\t\t\trequest += \"Authorization: Basic \" + base64_encode(userpd) + \"\\r\\n\";\n#endif"
+    h "${h}")
+  file(WRITE "${http_cpp}" "${h}")
+endif()

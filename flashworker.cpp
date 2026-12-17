@@ -2,6 +2,9 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
+#ifdef Q_OS_ANDROID
+#include "androidflash.h"
+#endif
 
 // Best-effort: overwrite this copy's characters before releasing the buffer.
 // Implicitly-shared copies elsewhere (e.g. QProcess write buffers) are not
@@ -18,7 +21,11 @@ FlashWorker::FlashWorker(QObject* parent)
 
 bool FlashWorker::isRunning() const
 {
+#ifdef Q_OS_ANDROID
+    return m_runner && m_runner->isRunning();
+#else
     return m_process && m_process->state() != QProcess::NotRunning;
+#endif
 }
 
 QStringList FlashWorker::buildPhaseCommand(int phaseIndex) const
@@ -73,6 +80,43 @@ void FlashWorker::resetRunState()
 void FlashWorker::start()
 {
     if (isRunning()) return;
+
+#ifdef Q_OS_ANDROID
+    // In-process libuuu: no helper binary, no sudo — USB access comes from
+    // UsbManager permissions granted to the app.
+    m_phases = m_preset.buildHelperPhases();
+    if (m_rebootAfterFlash)
+        m_phases << QStringList{"--cmd", "FB: reboot", "--besteffort"};
+    resetRunState();
+
+    if (!m_runner) {
+        m_runner = new AndroidFlashRunner(this);
+        connect(m_runner, &AndroidFlashRunner::progressChanged,
+                this, &FlashWorker::progressChanged);
+        connect(m_runner, &AndroidFlashRunner::phaseChanged,
+                this, &FlashWorker::phaseChanged);
+        connect(m_runner, &AndroidFlashRunner::logLine,
+                this, &FlashWorker::logLine);
+        connect(m_runner, &AndroidFlashRunner::finished,
+                this, [this](bool ok, QString error, bool permission) {
+            m_active = false;
+            wipePassword(m_password);
+            if (m_cancelRequested) {
+                emit finished(false, QStringLiteral("Canceled"));
+            } else if (permission) {
+                emit permissionError();
+            } else if (!ok) {
+                emit finished(false, error);
+            } else {
+                emit progressChanged(100);
+                emit finished(true, QString());
+            }
+        });
+    }
+    m_runner->configure(m_device, m_preset, m_phases);
+    m_runner->start();
+    return;
+#else
     ensureProcess();
 
     m_phases = m_preset.buildHelperPhases();
@@ -81,6 +125,7 @@ void FlashWorker::start()
     resetRunState();
 
     launchCurrentPhase();
+#endif
 }
 
 void FlashWorker::launchCurrentPhase()
@@ -117,6 +162,12 @@ void FlashWorker::launchCurrentPhase()
 
 void FlashWorker::cancel()
 {
+#ifdef Q_OS_ANDROID
+    m_cancelRequested = true;
+    if (m_runner && m_runner->isRunning())
+        m_runner->requestCancel();
+    return;
+#else
     if (m_phaseTimer) m_phaseTimer->stop();
     if (!m_process || !isRunning()) return;
     m_cancelRequested = true;
@@ -130,6 +181,7 @@ void FlashWorker::cancel()
         if (m_process && isRunning())
             m_process->kill();
     });
+#endif
 }
 
 void FlashWorker::onErrorOccurred(QProcess::ProcessError error)

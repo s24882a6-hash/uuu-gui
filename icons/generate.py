@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Export the approved SVG into desktop icon formats without changing its mark."""
+"""Export the approved SVG into desktop and Android icon formats without changing its mark."""
 
 import argparse
 import shutil
@@ -20,6 +20,42 @@ MAC_SLOTS = (
     (256, "icon_256x256.png"), (512, "icon_256x256@2x.png"),
     (512, "icon_512x512.png"), (1024, "icon_512x512@2x.png"),
 )
+# Android adaptive icon: both layers are 108 dp, the monogram lives inside the
+# 66 dp safe zone (~60 dp wide), the background bleeds edge to edge.
+ANDROID_MIPMAPS = (("mdpi", 48), ("hdpi", 72), ("xhdpi", 96), ("xxhdpi", 144), ("xxxhdpi", 192))
+ANDROID_MONOGRAM = (
+    ("M238 230 V522 A232 232 0 0 0 470 754 H554 A232 232 0 0 0 786 522 V230", "#F5F5F5"),
+    ("M314 230 V522 A156 156 0 0 0 470 678 H554 A156 156 0 0 0 710 522 V230", "#ADADAD"),
+    ("M390 230 V522 A80 80 0 0 0 470 602 H554 A80 80 0 0 0 634 522 V230", "#7C7C7C"),
+)
+ANDROID_BACKGROUND = """<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+  <path android:pathData="M0,0h108v108h-108z">
+    <aapt:attr name="android:fillColor">
+      <gradient
+          android:type="linear"
+          android:startX="54"
+          android:startY="0"
+          android:endX="54"
+          android:endY="108"
+          android:startColor="#0C0C0C"
+          android:endColor="#020202" />
+    </aapt:attr>
+  </path>
+</vector>
+"""
+ANDROID_ADAPTIVE = """<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/ic_launcher_background" />
+    <foreground android:drawable="@drawable/ic_launcher_foreground" />
+    <monochrome android:drawable="@drawable/ic_launcher_monochrome" />
+</adaptive-icon>
+"""
 
 
 def run(*arguments):
@@ -30,11 +66,9 @@ def render(source, size, destination):
     run("rsvg-convert", "-w", size, "-h", size, source, "-o", destination)
 
 
-def macos_source():
-    """Keep the existing bundle's 824px tile / 100px transparent margin grid."""
+def _scaled_source(destination, scale):
     tree = ET.parse(ROOT / "UUUFlashTool.svg")
     root = tree.getroot()
-    scale = 824 / 944
     artwork = ET.Element(
         f"{{{SVG_NS}}}g",
         {"transform": f"translate(512 512) scale({scale:.16f}) translate(-512 -512)"},
@@ -45,7 +79,69 @@ def macos_source():
             artwork.append(element)
     root.append(artwork)
     ET.indent(tree, space="  ")
-    tree.write(ROOT / "UUUFlashTool-macos.svg", encoding="utf-8", xml_declaration=True)
+    tree.write(destination, encoding="utf-8", xml_declaration=True)
+
+
+def macos_source():
+    """Keep the existing bundle's 824px tile / 100px transparent margin grid."""
+    _scaled_source(ROOT / "UUUFlashTool-macos.svg", 824 / 944)
+
+
+def android_source():
+    """Legacy (API 24-25) launcher icon: the tile fills the whole canvas."""
+    _scaled_source(ROOT / "UUUFlashTool-android.svg", 1024 / 944)
+
+
+def write_android_vector(path, strokes):
+    scale = 50.0 / (831.68 - 192.32)          # monogram width -> 50dp (corners stay inside the 72dp circle mask)
+    # VectorDrawable group matrix: translate + pivot + scale * (point - pivot)
+    translate = 54.0 - 512.0
+    paths = "\n".join(
+        f'    <path android:pathData="{d}" android:fillColor="#00000000" '
+        f'android:strokeColor="{color}" android:strokeWidth="44" '
+        f'android:strokeLineCap="butt" />'
+        for d, color in strokes
+    )
+    path.write_text(
+        '<?xml version="1.0" encoding="utf-8"?>\n'
+        '<vector xmlns:android="http://schemas.android.com/apk/res/android"\n'
+        '    android:width="108dp"\n'
+        '    android:height="108dp"\n'
+        '    android:viewportWidth="108"\n'
+        '    android:viewportHeight="108">\n'
+        '  <group\n'
+        '      android:pivotX="512"\n'
+        '      android:pivotY="512"\n'
+        f'      android:scaleX="{scale:.6f}"\n'
+        f'      android:scaleY="{scale:.6f}"\n'
+        f'      android:translateX="{translate:.6f}"\n'
+        f'      android:translateY="{translate:.6f}">\n'
+        f'{paths}\n'
+        '  </group>\n'
+        '</vector>\n',
+        encoding="utf-8",
+    )
+
+
+def write_android_resources():
+    res = ROOT.parent / "android" / "res"
+    android_source()
+    svg = ROOT / "UUUFlashTool-android.svg"
+    for density, size in ANDROID_MIPMAPS:
+        folder = res / f"mipmap-{density}"
+        folder.mkdir(parents=True, exist_ok=True)
+        render(svg, size, folder / "ic_launcher.png")
+
+    drawable = res / "drawable"
+    drawable.mkdir(parents=True, exist_ok=True)
+    (drawable / "ic_launcher_background.xml").write_text(ANDROID_BACKGROUND, encoding="utf-8")
+    write_android_vector(drawable / "ic_launcher_foreground.xml", ANDROID_MONOGRAM)
+    write_android_vector(drawable / "ic_launcher_monochrome.xml",
+                         [(d, "#FFFFFF") for d, _ in ANDROID_MONOGRAM])
+
+    anydpi = res / "mipmap-anydpi-v26"
+    anydpi.mkdir(parents=True, exist_ok=True)
+    (anydpi / "ic_launcher.xml").write_text(ANDROID_ADAPTIVE, encoding="utf-8")
 
 
 def main():
@@ -61,6 +157,7 @@ def main():
 
     macos_source()
     if not args.macos_only:
+        write_android_resources()
         png_dir = ROOT / "png"
         png_dir.mkdir(exist_ok=True)
         for size in PNG_SIZES:
@@ -68,6 +165,7 @@ def main():
         # Render each frame directly from the vector; don't shrink a large bitmap.
         run("magick", *(png_dir / f"{size}.png" for size in ICO_SIZES), "-depth", "8", ROOT / "UUUFlashTool.ico")
         print(f"wrote {len(PNG_SIZES)} PNG sizes and UUUFlashTool.ico ({len(ICO_SIZES)} frames)")
+        print("wrote android/res adaptive icon and legacy mipmaps")
 
     if shutil.which("iconutil"):
         with tempfile.TemporaryDirectory(prefix="uuu-icon-", suffix=".iconset") as folder:

@@ -17,6 +17,14 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 set(CMAKE_AUTOUIC ON)
 
+# Android cross build: statically built zstd/tinyxml2/libusb/bzip2 live in a
+# prefix produced by tools/android/deps.sh.
+if(ANDROID AND ANDROID_DEPS_PREFIX)
+    list(APPEND CMAKE_PREFIX_PATH "${ANDROID_DEPS_PREFIX}")
+    include_directories(SYSTEM "${ANDROID_DEPS_PREFIX}/include")
+    link_directories("${ANDROID_DEPS_PREFIX}/lib")
+endif()
+
 # On macOS several libuuu dependencies (zstd, tinyxml2, openssl) are Homebrew
 # keg-only, so their .pc files aren't on the default pkg-config search path.
 # Add them automatically so a plain `cmake -B build` works without exporting
@@ -77,7 +85,7 @@ FetchContent_Declare(mfgtools
     SOURCE_SUBDIR     libuuu
     # libuuu generates gitversion.h with POSIX shell commands that fail on
     # Windows; patch it to a portable cmake -E copy of a static header.
-    PATCH_COMMAND     ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/patch_libuuu.cmake
+    PATCH_COMMAND     ${CMAKE_COMMAND} -DANDROID_APP=${ANDROID} -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/patch_libuuu.cmake
 )
 FetchContent_MakeAvailable(mfgtools)
 
@@ -97,6 +105,8 @@ set(SOURCES
     deviceitemwidget.cpp
     logdialog.cpp
     apppaths.cpp
+    filebrowser.cpp
+    androidusb.cpp
 )
 
 set(HEADERS
@@ -113,7 +123,14 @@ set(HEADERS
     deviceitemwidget.h
     logdialog.h
     apppaths.h
+    filebrowser.h
+    androidusb.h
 )
+
+if(ANDROID)
+    list(APPEND SOURCES androidflash.cpp)
+    list(APPEND HEADERS androidflash.h)
+endif()
 
 if(WIN32)
     set(APP_ICON_WIN "${CMAKE_CURRENT_SOURCE_DIR}/icons/UUUFlashTool.rc")
@@ -147,6 +164,7 @@ qt6_add_resources(UUUFlashTool "theme_resources" PREFIX "/" FILES
     icons/theme/dot.svg
     icons/theme/chevron-down.svg
     icons/theme/chevron-up.svg
+    icons/theme/settings.svg
 )
 target_sources(UUUFlashTool PRIVATE translations/translations.qrc)
 
@@ -168,6 +186,22 @@ endif()
 message(STATUS "App version: ${GIT_VERSION}")
 target_compile_definitions(UUUFlashTool PRIVATE APP_VERSION="${GIT_VERSION}")
 
+if(ANDROID)
+    set(CPACK_PACKAGE_VERSION "${GIT_VERSION}")
+    set_target_properties(UUUFlashTool PROPERTIES
+        QT_ANDROID_PACKAGE_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/android"
+        QT_ANDROID_PACKAGE_NAME       "org.uuu.flashtool"
+        QT_ANDROID_VERSION_NAME       "${GIT_VERSION}"
+        QT_ANDROID_VERSION_CODE       1
+        QT_ANDROID_MIN_SDK_VERSION    24
+        QT_ANDROID_TARGET_SDK_VERSION 34
+        QT_ANDROID_ABIS               "arm64-v8a"
+    )
+    # Android APK is shipped web-free: extra libs are linked statically, only
+    # the app's own shared library + Qt libs are packaged.
+    set(QT_ANDROID_APP_BACKUP_ENABLED OFF)
+endif()
+
 target_link_libraries(UUUFlashTool PRIVATE Qt6::Core Qt6::Widgets Qt6::Svg)
 
 if(LIBUSB_FOUND)
@@ -185,7 +219,7 @@ if(APPLE)
     target_link_libraries(UUUFlashTool PRIVATE ${IOKIT_FRAMEWORK} ${COREFOUNDATION_FRAMEWORK})
 endif()
 
-# --- uuu-helper (libuuu-backed flash/list worker, spawned by the GUI) ---
+# --- Dependencies shared by the helper (desktop) and the in-process engine (Android) ---
 # uuc_s exposes no usage requirements, so we resupply libuuu's include dir and
 # its transitive link dependencies here.
 find_package(BZip2 REQUIRED)
@@ -197,50 +231,79 @@ if(PKG_CONFIG_FOUND)
     pkg_check_modules(HELPER_LIBUSB REQUIRED IMPORTED_TARGET libusb-1.0)
 endif()
 
-add_executable(uuu-helper helper/uuuhelper.cpp)
-target_include_directories(uuu-helper PRIVATE
-    "${mfgtools_SOURCE_DIR}/libuuu"
-    "${CMAKE_CURRENT_SOURCE_DIR}" # vendorids.h
-)
-if(NOT WIN32)
-    # -g: keep debug info even in Release so the crash handler's backtrace
-    # resolves function names, not just addresses. -rdynamic: export all
-    # symbols to the dynamic table so backtrace_symbols_fd() can find them
-    # without needing a separate debug-symbol package installed.
-    target_compile_options(uuu-helper PRIVATE -g)
-    target_link_options(uuu-helper PRIVATE -rdynamic)
-endif()
-target_link_libraries(uuu-helper PRIVATE
-    uuc_s
-    PkgConfig::HELPER_LIBUSB
-    PkgConfig::LIBZSTD
-    PkgConfig::TINYXML2
-    BZip2::BZip2
-    ZLIB::ZLIB
-)
-if(OPENSSL_FOUND)
-    target_link_libraries(uuu-helper PRIVATE OpenSSL::SSL OpenSSL::Crypto)
-endif()
-if(APPLE)
+if(ANDROID)
+    # No helper executable can be spawned from an APK: libuuu is linked into
+    # the app and gets USB devices from android.hardware.usb.UsbManager through
+    # libusb_wrap_sys_device() (see patches/libuuu and androidusb.cpp).
+    target_include_directories(UUUFlashTool PRIVATE
+        "${mfgtools_SOURCE_DIR}/libuuu"
+        "${CMAKE_CURRENT_SOURCE_DIR}"
+    )
+    target_compile_definitions(UUUFlashTool PRIVATE UUU_ON_ANDROID)
+    target_link_libraries(UUUFlashTool PRIVATE
+        uuc_s
+        PkgConfig::HELPER_LIBUSB
+        PkgConfig::LIBZSTD
+        PkgConfig::TINYXML2
+        BZip2::BZip2
+        ZLIB::ZLIB
+        log
+    )
+    if(OPENSSL_FOUND)
+        target_link_libraries(UUUFlashTool PRIVATE OpenSSL::SSL OpenSSL::Crypto)
+    endif()
+else()
+    add_executable(uuu-helper helper/uuuhelper.cpp)
+    target_include_directories(uuu-helper PRIVATE
+        "${mfgtools_SOURCE_DIR}/libuuu"
+        "${CMAKE_CURRENT_SOURCE_DIR}" # vendorids.h
+    )
+    if(NOT WIN32)
+        # -g: keep debug info even in Release so the crash handler's backtrace
+        # resolves function names, not just addresses. -rdynamic: export all
+        # symbols to the dynamic table so backtrace_symbols_fd() can find them
+        # without needing a separate debug-symbol package installed.
+        target_compile_options(uuu-helper PRIVATE -g)
+        target_link_options(uuu-helper PRIVATE -rdynamic)
+    endif()
     target_link_libraries(uuu-helper PRIVATE
-        "-framework IOKit" "-framework CoreFoundation" "-framework Security")
-endif()
+        uuc_s
+        PkgConfig::HELPER_LIBUSB
+        PkgConfig::LIBZSTD
+        PkgConfig::TINYXML2
+        BZip2::BZip2
+        ZLIB::ZLIB
+    )
+    if(OPENSSL_FOUND)
+        target_link_libraries(uuu-helper PRIVATE OpenSSL::SSL OpenSSL::Crypto)
+    endif()
+    if(APPLE)
+        target_link_libraries(uuu-helper PRIVATE
+            "-framework IOKit" "-framework CoreFoundation" "-framework Security")
+    endif()
 
-# Place the helper next to the app executable so applicationDirPath() finds it
-# (on macOS this is UUUFlashTool.app/Contents/MacOS). Done via an always-run
-# target so the copy refreshes even when only the helper was rebuilt.
-add_custom_target(bundle-helper ALL
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            $<TARGET_FILE:uuu-helper> $<TARGET_FILE_DIR:UUUFlashTool>
-    COMMENT "Bundling uuu-helper next to UUUFlashTool")
-add_dependencies(bundle-helper uuu-helper UUUFlashTool)
+    # Place the helper next to the app executable so applicationDirPath() finds it
+    # (on macOS this is UUUFlashTool.app/Contents/MacOS). Done via an always-run
+    # target so the copy refreshes even when only the helper was rebuilt.
+    add_custom_target(bundle-helper ALL
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                $<TARGET_FILE:uuu-helper> $<TARGET_FILE_DIR:UUUFlashTool>
+        COMMENT "Bundling uuu-helper next to UUUFlashTool")
+    add_dependencies(bundle-helper uuu-helper UUUFlashTool)
+endif()
 
 # Install
-install(TARGETS UUUFlashTool
-    BUNDLE DESTINATION .
-    RUNTIME DESTINATION bin
-)
-install(TARGETS uuu-helper RUNTIME DESTINATION bin)
+if(ANDROID)
+    install(TARGETS UUUFlashTool LIBRARY DESTINATION lib)
+else()
+    install(TARGETS UUUFlashTool
+        BUNDLE DESTINATION .
+        RUNTIME DESTINATION bin
+    )
+endif()
+if(NOT ANDROID)
+    install(TARGETS uuu-helper RUNTIME DESTINATION bin)
+endif()
 
 if(UNIX AND NOT APPLE AND NOT ANDROID)
     include(GNUInstallDirs)

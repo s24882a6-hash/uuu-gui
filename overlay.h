@@ -23,9 +23,11 @@ public:
     void open(QWidget* panel, bool dismissOnScrim = true, bool owned = true);
     void close();
     bool isOpen() const;
+    bool hasBottomSheet() const;
     QWidget* panel() const;
 
     static OverlayHost* instance();
+    static bool anyOpen();
 
 signals:
     void panelClosed(QWidget* panel);
@@ -49,6 +51,7 @@ private:
 
     QVector<Entry> m_stack;
     QFrame*        m_card   = nullptr;
+    QFrame*        m_handle = nullptr;
     QLabel*        m_title  = nullptr;
     QPushButton*   m_close  = nullptr;
     QScrollArea*   m_scroll = nullptr;

@@ -1,6 +1,9 @@
 #include "mainwindow.h"
 #include "combobox.h"
 #include "overlay.h"
+#ifdef Q_OS_ANDROID
+#include "androidusb.h"
+#endif
 #include "logdialog.h"
 #include "vendorids.h"
 #include "presetdialog.h"
@@ -9,9 +12,15 @@
 #include "apppaths.h"
 #include "firmwarefileswidget.h"
 
+#include <QAbstractButton>
 #include <QApplication>
 #include <QEvent>
+#include <QPainter>
 #include <QStyle>
+#include <QIcon>
+#include <QFrame>
+#include <QFontMetrics>
+#include <QResizeEvent>
 #include <QStyleHints>
 #include <QGroupBox>
 #include <QCloseEvent>
@@ -47,6 +56,96 @@ static void wipePassword(QString& s)
     s.fill(QChar('\0'));
     s.clear();
 }
+
+// Mobile-only Material-style switch used in the options card. Desktop keeps
+// the existing checkboxes (same underlying state, kept in sync).
+class SheetElideLabel : public QLabel
+{
+public:
+    explicit SheetElideLabel(const QString& text, QWidget* parent = nullptr)
+        : QLabel(text, parent), m_full(text)
+    {
+        setTextFormat(Qt::PlainText);
+    }
+
+    QSize minimumSizeHint() const override
+    {
+        return QSize(40, QLabel::minimumSizeHint().height());
+    }
+
+    void setFullText(const QString& t)
+    {
+        m_full = t;
+        setToolTip(t);
+        updateElided();
+    }
+
+protected:
+    void resizeEvent(QResizeEvent* event) override
+    {
+        QLabel::resizeEvent(event);
+        updateElided();
+    }
+
+private:
+    void updateElided()
+    {
+        const QString t = fontMetrics().elidedText(m_full, Qt::ElideRight, width());
+        if (text() != t) QLabel::setText(t);
+    }
+
+    QString m_full;
+};
+
+class ToggleSwitch : public QAbstractButton
+{
+public:
+    explicit ToggleSwitch(QWidget* parent = nullptr) : QAbstractButton(parent)
+    {
+        setCheckable(true);
+        setCursor(Qt::PointingHandCursor);
+        setFixedSize(56, 48);
+        setFocusPolicy(Qt::StrongFocus);
+    }
+
+    QSize sizeHint() const override { return QSize(56, 48); }
+
+protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing, true);
+        // Material 3 switch: 52x32 track, 24dp thumb off / 28dp thumb on.
+        const QRectF track(2, 8, 52, 32);
+        auto colorProp = [](const char* name, const QColor& fallback) {
+            const QVariant v = qApp->property(name);
+            return v.isValid() ? QColor(v.toString()) : fallback;
+        };
+        const QColor primary   = colorProp("m3SwitchOn", palette().color(QPalette::Link));
+        const QColor onPrimary = colorProp("m3SwitchOnThumb", palette().color(QPalette::BrightText));
+        const QColor trackOff  = colorProp("m3SwitchOff", palette().color(QPalette::Dark));
+        const QColor outline   = colorProp("m3SwitchOutline", palette().color(QPalette::Mid));
+        const QColor thumbOff  = colorProp("m3SwitchOffThumb", palette().color(QPalette::Light));
+
+        if (isChecked()) {
+            p.setPen(Qt::NoPen);
+            p.setBrush(primary);
+            p.drawRoundedRect(track, 16, 16);
+            const qreal d = 24;
+            const QRectF thumb(track.right() - d - 4, track.center().y() - d / 2, d, d);
+            p.setBrush(onPrimary);
+            p.drawEllipse(thumb);
+        } else {
+            p.setPen(QPen(outline, 2));
+            p.setBrush(trackOff);
+            p.drawRoundedRect(track.adjusted(1, 1, -1, -1), 15, 15);
+            const qreal d = 16;
+            const QRectF thumb(track.left() + 8, track.center().y() - d / 2, d, d);
+            p.setBrush(thumbOff);
+            p.drawEllipse(thumb);
+        }
+    }
+};
 
 // ──────────────────────────────────────────────────────────────────────────────
 
@@ -117,6 +216,16 @@ void MainWindow::retranslateUi()
     m_btnSettings->setText(tr("Settings"));
     m_autoFlash->setText(tr("Auto-flash on connect"));
     m_chkRebootAfter->setText(tr("Reboot after flash"));
+    if (m_mobilePresetsTitle) m_mobilePresetsTitle->setText(tr("Firmware Presets"));
+    if (m_mobileBtnSettings) {
+        m_mobileBtnSettings->setToolTip(tr("Settings"));
+        m_mobileBtnSettings->setAccessibleName(tr("Settings"));
+    }
+    if (m_mobileOptAutoLbl) m_mobileOptAutoLbl->setText(tr("Auto-flash on connect"));
+    if (m_mobileOptRebootLbl) m_mobileOptRebootLbl->setText(tr("Reboot after flash"));
+    if (m_swAutoFlash) m_swAutoFlash->setAccessibleName(tr("Auto-flash on connect"));
+    if (m_swRebootAfter) m_swRebootAfter->setAccessibleName(tr("Reboot after flash"));
+    updatePresetFilesLabel();
 }
 
 void MainWindow::applyLanguage(const QString& lang)
@@ -268,6 +377,18 @@ QCheckBox::indicator:checked, QRadioButton::indicator:checked {
     image: url(:/icons/theme/check.svg);
 }
 QRadioButton::indicator:checked { image: url(:/icons/theme/dot.svg); }
+#devicePort, #devicePhase { color: $textDim; }
+#devicePort { font-size: 11px; }
+#devicePhase { font-size: 10px; }
+#emptyTitle { color: $textDim; font-size: 15px; }
+#emptyHint { color: $textFaint; font-size: 13px; }
+#emptyBadge {
+    background: $card;
+    color: $textDim;
+    border-radius: 28px;
+    font-size: 11px;
+    font-weight: 600;
+}
 QScrollBar:vertical { background: transparent; width: 12px; margin: 4px 2px; }
 QScrollBar::handle:vertical { background: $borderStrong; border-radius: 4px; min-height: 32px; }
 QScrollBar::handle:vertical:hover { background: $textFaint; }
@@ -293,6 +414,15 @@ QToolTip {
     background: $bg;
     border-radius: 0;
     border: none;
+}
+#sheetHandle { background: #49454F; border-radius: 2px; }
+#modalCard[sheet="true"] {
+    background: $panel;
+    border: none;
+    border-top-left-radius: 20px;
+    border-top-right-radius: 20px;
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
 }
 #modalCard[page="true"] #modalTitle {
     font-size: 20px;
@@ -324,6 +454,10 @@ QPushButton#modalClose:hover {
     max-height: 30px;
     min-width: 88px;
     padding: 0 14px;
+}
+#modalPanel QPushButton#iconButton {
+    min-width: 32px;
+    padding: 0;
 }
 #modalPanel QLineEdit,
 #modalPanel QSpinBox {
@@ -401,62 +535,247 @@ QPalette buildPalette(const ThemeTokens& t)
 
 ThemeTokens g_tokens = darkTokens();
 
-// Mobile (narrow) overrides: flat sections without card borders, larger touch
-// targets. Applied on the mobile page container only, so the desktop splitter
-// keeps the compact card styling.
+// Mobile (narrow) look: Material 3 tonal palette (blue seed), pill buttons,
+// 48dp touch targets, 12dp cards, 16dp screen margins.
+struct MobileColors {
+    QColor bg, surface, surfaceHigh, surfaceHigher;
+    QColor onSurface, onSurfaceVar, outline;
+    QColor primary, onPrimary, onPrimaryContainer;
+    QColor secondaryContainer, onSecondaryContainer, error;
+};
+
+// Mobile uses the exact same dark graphite palette as the desktop window
+// (accent colour is reserved for switches/progress/selection like on desktop).
+MobileColors mobileColors(const ThemeTokens& t)
+{
+    return { t.bg, t.panel, t.raised, t.raisedHover,
+             t.text, t.textDim, t.borderStrong,
+             t.accent, QColor("#FFFFFF"), t.accentHover,
+             t.raised, t.text, t.red };
+}
+
+QPalette mobilePalette(const ThemeTokens& t)
+{
+    return buildPalette(t);
+}
+
 QString buildMobileStyleSheet(const ThemeTokens& t)
 {
+    const MobileColors m = mobileColors(t);
     QString qss = QStringLiteral(R"QSS(
-QScrollArea { background: transparent; border: none; }
-QScrollArea > QWidget > QWidget { background: transparent; border: none; }
+QScrollArea#mobileRoot { background: $bg; border: none; }
+QScrollArea#mobileRoot > QWidget > QWidget { background: transparent; border: none; }
 QGroupBox {
     background: transparent;
     border: none;
     border-radius: 0;
-    margin-top: 10px;
-    padding: 2px 0 4px 0;
+    margin-top: 16px;
+    padding: 0;
 }
 QGroupBox::title {
     subcontrol-origin: margin;
     subcontrol-position: top left;
-    left: 2px;
+    left: 0;
     padding: 0;
     color: $text;
-    font-size: 15px;
+    font-size: 16px;
     font-weight: 600;
 }
-QPushButton {
-    min-height: 42px;
-    padding: 8px 14px;
-    border-radius: 10px;
+QFrame#mobileCard {
+    background: $surface;
+    border: none;
+    border-radius: 12px;
 }
+#modalCard { background: $panel; }
+#modalCard[page="true"] { background: $bg; }
+#modalCard[sheet="true"] { background: $panel; }
+#modalTitle { color: $text; }
+QPushButton#modalClose { color: $textDim; }
+QPushButton {
+    min-height: 48px;
+    padding: 0 20px;
+    border: 1px solid $border;
+    border-radius: 24px;
+    background: $raised;
+    color: $text;
+    font-size: 14px;
+    font-weight: 500;
+}
+QPushButton:hover { background: $raisedHover; border-color: $border; }
+QPushButton:pressed { background: $input; }
+QPushButton:disabled { background: $panel; color: $textFaint; border-color: $border; }
+QPushButton#iconButton {
+    min-height: 48px;
+    max-height: 48px;
+    min-width: 48px;
+    max-width: 48px;
+    padding: 0;
+    background: transparent;
+    border: none;
+    border-radius: 24px;
+}
+QPushButton#iconButton:hover { background: $raised; }
 QPushButton#modalClose {
     min-height: 0;
     min-width: 0;
     padding: 0;
+    background: transparent;
+    border: none;
+    border-radius: 24px;
     font-size: 24px;
 }
+QPushButton#presetRow {
+    min-height: 56px;
+    max-height: 56px;
+    padding: 0;
+    background: $raised;
+    border: none;
+    border-radius: 12px;
+}
+QPushButton#presetRow:hover { background: $raisedHover; }
+QLabel#presetRowName {
+    background: transparent;
+    color: $text;
+    font-size: 16px;
+    font-weight: 500;
+}
+QLabel#presetRowChevron { background: transparent; }
+QPushButton#primaryButton {
+    background: $raised;
+    color: $text;
+    border: 1px solid $border;
+    font-weight: 600;
+}
+QPushButton#primaryButton:hover { background: $raisedHover; }
+QPushButton#primaryButton:disabled { background: $panel; color: $textFaint; }
+QPushButton#tonalButton {
+    background: transparent;
+    color: $text;
+    border: 1px solid $border;
+}
+QPushButton#tonalButton:hover { background: $raised; }
+QFrame#presetListContainer {
+    background: $raised;
+    border: none;
+    border-radius: 12px;
+}
+QScrollArea#presetListScroll { background: transparent; border: none; }
+QScrollArea#presetListScroll > QWidget > QWidget { background: transparent; border: none; }
+QPushButton#sheetItem {
+    min-height: 56px;
+    max-height: 56px;
+    padding: 0;
+    text-align: left;
+    background: transparent;
+    border: none;
+    border-radius: 12px;
+}
+QPushButton#sheetItem:hover { background: $raisedHover; }
+QPushButton#sheetItem:checked { background: $selection; color: $text; }
+QLabel#sheetItemName {
+    background: transparent;
+    color: $text;
+    font-size: 16px;
+}
+QLabel#sheetItemCheck {
+    background: transparent;
+    color: $accent;
+    font-size: 18px;
+    font-weight: 700;
+}
 QComboBox {
-    min-height: 58px;
-    border-radius: 10px;
+    min-height: 56px;
+    border-radius: 12px;
+    background: $raised;
+    border: 1px solid $border;
+    color: $text;
 }
 QLineEdit, QSpinBox {
-    min-height: 40px;
+    min-height: 48px;
+    border-radius: 8px;
+    background: $raised;
+    border: 1px solid $border;
+    color: $text;
+}
+QPlainTextEdit, QTextEdit {
+    border-radius: 8px;
+    background: $raised;
+    border: 1px solid $border;
+    color: $text;
 }
 #modalPanel QPushButton {
     min-height: 40px;
     max-height: 40px;
     padding: 0 16px;
+    border-radius: 20px;
+}
+#modalPanel QPushButton#iconButton {
+    min-width: 40px;
+    min-height: 40px;
+    max-height: 40px;
+    padding: 0;
+    border-radius: 20px;
+}
+#modalPanel QPushButton#sheetItem {
+    min-height: 56px;
+    max-height: 56px;
+    padding: 0;
+    border-radius: 12px;
+}
+#modalPanel QPushButton#sheetPrimary {
+    min-height: 48px;
+    max-height: 48px;
+    padding: 0 20px;
+    background: $raised;
+    color: $text;
+    border: 1px solid $border;
+    font-weight: 600;
+}
+#modalPanel QPushButton#sheetSecondary {
+    min-height: 48px;
+    max-height: 48px;
+    padding: 0 20px;
+    background: $panel;
+    color: $text;
+    border: 1px solid $border;
+}
+#modalPanel QPushButton#dangerButton {
+    min-height: 48px;
+    max-height: 48px;
+    padding: 0 20px;
+    background: transparent;
+    color: $red;
+    border: 1px solid $outline;
 }
 #modalPanel QLineEdit,
 #modalPanel QSpinBox {
     min-height: 40px;
     max-height: 40px;
     padding: 0 12px;
+    border-radius: 8px;
 }
 #modalPanel QComboBox {
     min-height: 40px;
     max-height: 40px;
+    border-radius: 8px;
+}
+#modalCard[sheet="true"] {
+    border-top-left-radius: 28px;
+    border-top-right-radius: 28px;
+}
+#modalCard[sheet="true"] #modalTitle {
+    font-size: 20px;
+    font-weight: 600;
+}
+QLabel#cardTitle { font-size: 16px; font-weight: 600; }
+QLabel#optLabel, QLabel#deviceName { font-size: 16px; }
+QLabel#deviceStatus, QLabel#devicePct { font-size: 14px; }
+QLabel#devicePort, QLabel#devicePhase { color: $textDim; font-size: 12px; }
+QLabel#emptyTitle { color: $textDim; font-size: 16px; }
+#deviceItem {
+    background: $surface;
+    border: none;
+    border-radius: 12px;
 }
 QCheckBox {
     spacing: 10px;
@@ -468,19 +787,37 @@ QCheckBox::indicator, QRadioButton::indicator {
 }
 QCheckBox::indicator { border-radius: 5px; }
 QRadioButton::indicator { border-radius: 10px; }
-#deviceItem { border: none; }
 )QSS");
 
-    qss.replace("$borderStrong", t.borderStrong.name());
-    qss.replace("$textDim", t.textDim.name());
-    qss.replace("$selection", t.selection.name());
-    qss.replace("$accent", t.accent.name());
-    qss.replace("$border", t.border.name());
-    qss.replace("$raised", t.raised.name());
-    qss.replace("$panel", t.panel.name());
-    qss.replace("$input", t.input.name());
-    qss.replace("$text", t.text.name());
-    qss.replace("$bg", t.bg.name());
+    qss.replace("$onSecondaryContainer", m.onSecondaryContainer.name());
+    qss.replace("$onPrimaryContainer", m.onPrimaryContainer.name());
+    qss.replace("$secondaryContainer", m.secondaryContainer.name());
+    qss.replace("$onPrimary", m.onPrimary.name());
+    const QColor primaryHover = (t.bg.lightness() < 128) ? m.primary.lighter(112)
+                                                          : m.primary.darker(110);
+    qss.replace("$primaryContainer", primaryHover.name());
+    qss.replace("$raisedHover", m.surfaceHigher.name());
+    qss.replace("$borderStrong", m.outline.name());
+    qss.replace("$accentHover", m.primary.name());
+    qss.replace("$textFaint", m.outline.name());
+    qss.replace("$textDim", m.onSurfaceVar.name());
+    qss.replace("$selection", m.secondaryContainer.name());
+    qss.replace("$surfaceHigher", m.surfaceHigher.name());
+    qss.replace("$surfaceHigh", m.surfaceHigh.name());
+    qss.replace("$accent", m.primary.name());
+    qss.replace("$primary", m.primary.name());
+    qss.replace("$outline", m.outline.name());
+    qss.replace("$border", m.outline.name());
+    qss.replace("$raised", m.surfaceHigh.name());
+    qss.replace("$surface", m.surface.name());
+    qss.replace("$panel", m.surface.name());
+    qss.replace("$input", m.surfaceHigh.name());
+    qss.replace("$green", t.green.name());
+    qss.replace("$orange", t.orange.name());
+    qss.replace("$card", m.surface.name());
+    qss.replace("$text", m.onSurface.name());
+    qss.replace("$red", m.error.name());
+    qss.replace("$bg", m.bg.name());
     return qss;
 }
 
@@ -498,6 +835,19 @@ void MainWindow::applyTheme(const QString& theme)
     QApplication::setPalette(buildPalette(tokens));
     qApp->setStyleSheet(buildStyleSheet(tokens));
     g_tokens = tokens;
+    qApp->setProperty("mobileCardColor", tokens.panel.name());
+    qApp->setProperty("m3SwitchOn", tokens.accent.name());
+    qApp->setProperty("m3SwitchOnThumb", QColor("#FFFFFF").name());
+    qApp->setProperty("m3SwitchOff", tokens.input.name());
+    qApp->setProperty("m3SwitchOutline", tokens.borderStrong.name());
+    qApp->setProperty("m3SwitchOffThumb", tokens.textDim.name());
+#ifdef Q_OS_ANDROID
+    {
+        const bool lightBg = tokens.bg.lightness() > 128;
+        const quint32 argb = 0xFF000000u | static_cast<quint32>(tokens.bg.rgb() & 0xFFFFFF);
+        AndroidUsb::applySystemBars(argb, lightBg);
+    }
+#endif
 }
 
 void MainWindow::setupUi()
@@ -509,6 +859,7 @@ void MainWindow::setupUi()
     auto* root = new QVBoxLayout(content);
     root->setSpacing(6);
     root->setContentsMargins(8, 8, 8, 8);
+    m_rootLayout = root;
 
     m_splitter = new QSplitter(Qt::Horizontal, central);
     m_splitter->addWidget(makePresetsPanel());
@@ -520,6 +871,7 @@ void MainWindow::setupUi()
     root->addWidget(m_splitter, 1);
 
     m_mobileScroll = new QScrollArea(central);
+    m_mobileScroll->setObjectName("mobileRoot");
     m_mobileScroll->setFrameShape(QFrame::NoFrame);
     m_mobileScroll->setWidgetResizable(true);
     m_mobileScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -532,9 +884,16 @@ void MainWindow::setupUi()
     m_mobileLayout = new QVBoxLayout(mobileContainer);
     m_mobileLayout->setContentsMargins(0, 0, 0, 0);
     m_mobileLayout->setSpacing(8);
+    m_mobileLayout->setContentsMargins(16, 16, 16, 24);
+    m_mobileLayout->setSpacing(16);
     m_mobileScroll->setWidget(mobileContainer);
     m_mobileScroll->hide();
     root->addWidget(m_mobileScroll, 1);
+
+    m_mobilePresetCard  = makeMobilePresetCard();
+    m_mobileOptionsCard = qobject_cast<QFrame*>(makeMobileOptionsCard());
+    m_mobilePresetCard->hide();
+    m_mobileOptionsCard->hide();
 
     auto* stack = new QStackedLayout(central);
     stack->setStackingMode(QStackedLayout::StackAll);
@@ -552,20 +911,47 @@ void MainWindow::applyResponsiveLayout(bool narrow)
     if (narrow) {
         m_wideSizes = m_splitter->sizes();
         m_splitter->hide();
-        // Settings/preset first, device list below (as on the desktop layout).
+        // Mobile: compact preset card + options card above the device list.
+        // The desktop presets panel stays hidden inside the splitter.
         m_mobileScroll->setStyleSheet(buildMobileStyleSheet(g_tokens));
-        if (m_overlay) m_overlay->setStyleSheet(buildMobileStyleSheet(g_tokens));
+        m_mobileScroll->setPalette(mobilePalette(g_tokens));
+        if (m_rootLayout) m_rootLayout->setContentsMargins(0, 0, 0, 0);
+        if (m_overlay) {
+            m_overlay->setStyleSheet(buildMobileStyleSheet(g_tokens));
+            m_overlay->setPalette(mobilePalette(g_tokens));
+        }
         m_groupDevices->setMinimumWidth(0);
-        m_mobileLayout->addWidget(m_groupPresets);
+        m_groupDevices->layout()->setContentsMargins(0, 0, 0, 0);
+        m_devicesLayout->setSpacing(10);
+        m_mobileLayout->addWidget(m_mobilePresetCard);
+        m_mobileLayout->addWidget(m_mobileOptionsCard);
         m_mobileLayout->addWidget(m_groupDevices, 1);
+        m_mobilePresetCard->show();
+        m_mobileOptionsCard->show();
         m_groupDevices->show();
-        m_groupPresets->show();
         m_mobileScroll->show();
+        updateMobilePresetSummary();
     } else {
         while (QLayoutItem* item = m_mobileLayout->takeAt(0))
             delete item;
+        m_mobilePresetCard->hide();
+        m_mobileOptionsCard->hide();
         m_mobileScroll->hide();
+        if (m_overlay) {
+            // The preset picker is a mobile-only bottom sheet; on desktop the
+            // presets panel is already visible, so close it instead of leaving
+            // a stuck compact sheet over the desktop layout.
+            while (m_overlay->hasBottomSheet() && m_overlay->isOpen())
+                m_overlay->close();
+            // Drop mobile pill-button styles/palette so dialogs opened after
+            // returning to desktop use the normal desktop stylesheet.
+            m_overlay->setStyleSheet(QString());
+            m_overlay->setPalette(buildPalette(g_tokens));
+        }
+        if (m_rootLayout) m_rootLayout->setContentsMargins(8, 8, 8, 8);
+        m_devicesLayout->setSpacing(2);
         m_groupDevices->setMinimumWidth(360);
+        m_groupDevices->layout()->setContentsMargins(9, 9, 9, 9);
         m_groupPresets->setMinimumWidth(0);
         m_splitter->addWidget(m_groupPresets);
         m_splitter->addWidget(m_groupDevices);
@@ -578,7 +964,16 @@ void MainWindow::applyResponsiveLayout(bool narrow)
         else
             m_splitter->setSizes({295, 835});
     }
+    setEmptyStateVisible(m_deviceWidgets.isEmpty());
     updateDevicesScrollHeight();
+}
+
+void MainWindow::setEmptyStateVisible(bool visible)
+{
+    if (!m_emptyState) return;
+    m_emptyState->setVisible(visible);
+    if (m_devicesLayout)
+        m_devicesLayout->setAlignment((visible && m_narrow) ? Qt::AlignCenter : Qt::AlignTop);
 }
 
 void MainWindow::updateDevicesScrollHeight()
@@ -592,10 +987,24 @@ void MainWindow::updateDevicesScrollHeight()
     m_devicesScroll->setMaximumHeight(QWIDGETSIZE_MAX);
 }
 
+void MainWindow::updateDeviceItemBorders()
+{
+    if (!m_devicesLayout) return;
+    QList<DeviceItemWidget*> items;
+    for (int i = 0; i < m_devicesLayout->count(); ++i) {
+        auto* w = qobject_cast<DeviceItemWidget*>(m_devicesLayout->itemAt(i)->widget());
+        if (w) items << w;
+    }
+    for (int i = 0; i < items.size(); ++i)
+        items.at(i)->setLastInList(i == items.size() - 1);
+}
+
 void MainWindow::resizeEvent(QResizeEvent* event)
 {
     QMainWindow::resizeEvent(event);
     applyResponsiveLayout(width() < 600);
+    if (m_narrow)
+        updateMobilePresetSummary();
 }
 
 QWidget* MainWindow::makePresetsPanel()
@@ -655,6 +1064,89 @@ QWidget* MainWindow::makePresetsPanel()
     return group;
 }
 
+QWidget* MainWindow::makeMobilePresetCard()
+{
+    auto* section = new QWidget(this);
+    section->setObjectName("mobilePresetSection");
+    auto* lay = new QVBoxLayout(section);
+    lay->setContentsMargins(0, 0, 0, 0);
+    lay->setSpacing(8);
+
+    auto* header = new QHBoxLayout;
+    header->setContentsMargins(0, 0, 0, 0);
+    header->setSpacing(4);
+    m_mobilePresetsTitle = new QLabel(tr("Firmware Presets"), section);
+    m_mobilePresetsTitle->setObjectName("cardTitle");
+    header->addWidget(m_mobilePresetsTitle, 1, Qt::AlignVCenter);
+
+    m_mobileBtnSettings = new QPushButton(section);
+    m_mobileBtnSettings->setObjectName("iconButton");
+    m_mobileBtnSettings->setIcon(QIcon(":/icons/theme/settings.svg"));
+    m_mobileBtnSettings->setIconSize(QSize(24, 24));
+    m_mobileBtnSettings->setToolTip(tr("Settings"));
+    m_mobileBtnSettings->setAccessibleName(tr("Settings"));
+    m_mobileBtnSettings->setCursor(Qt::PointingHandCursor);
+    header->addWidget(m_mobileBtnSettings, 0, Qt::AlignVCenter);
+    lay->addLayout(header);
+
+    m_mobilePresetRow = new QPushButton(section);
+    m_mobilePresetRow->setObjectName("presetRow");
+    m_mobilePresetRow->setCursor(Qt::PointingHandCursor);
+    auto* rowLay = new QHBoxLayout(m_mobilePresetRow);
+    rowLay->setContentsMargins(16, 0, 16, 0);
+    rowLay->setSpacing(8);
+    m_mobilePresetName = new SheetElideLabel(QString(), m_mobilePresetRow);
+    m_mobilePresetName->setObjectName("presetRowName");
+    m_mobilePresetName->setAttribute(Qt::WA_TransparentForMouseEvents, true);
+    m_mobilePresetName->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    rowLay->addWidget(m_mobilePresetName, 1);
+    auto* chevron = new QLabel(m_mobilePresetRow);
+    chevron->setObjectName("presetRowChevron");
+    chevron->setAttribute(Qt::WA_TransparentForMouseEvents, true);
+    chevron->setPixmap(QIcon(":/icons/theme/chevron-down.svg").pixmap(20, 20));
+    rowLay->addWidget(chevron, 0, Qt::AlignVCenter);
+    lay->addWidget(m_mobilePresetRow);
+
+    connect(m_mobilePresetRow, &QPushButton::clicked, this, &MainWindow::showPresetSheet);
+    connect(m_mobileBtnSettings, &QPushButton::clicked, this, &MainWindow::openSettings);
+    return section;
+}
+
+QWidget* MainWindow::makeMobileOptionsCard()
+{
+    auto* card = new QFrame(this);
+    card->setObjectName("mobileCard");
+    auto* lay = new QVBoxLayout(card);
+    lay->setContentsMargins(0, 0, 0, 0);
+    lay->setSpacing(0);
+
+    auto addRow = [&](const QString& text, ToggleSwitch** swOut,
+                      QCheckBox* checkbox, QLabel** labelOut) {
+        auto* row = new QWidget(card);
+        row->setMinimumHeight(56);
+        auto* h = new QHBoxLayout(row);
+        h->setContentsMargins(16, 0, 12, 0);
+        h->setSpacing(10);
+        auto* lbl = new QLabel(text, row);
+        lbl->setObjectName("optLabel");
+        lbl->setWordWrap(true);
+        h->addWidget(lbl, 1);
+        auto* sw = new ToggleSwitch(row);
+        sw->setChecked(checkbox->isChecked());
+        sw->setAccessibleName(text);
+        h->addWidget(sw, 0, Qt::AlignVCenter);
+        connect(sw, &QAbstractButton::toggled, checkbox, &QCheckBox::setChecked);
+        connect(checkbox, &QCheckBox::toggled, sw, &QAbstractButton::setChecked);
+        lay->addWidget(row);
+        *swOut = sw;
+        if (labelOut) *labelOut = lbl;
+    };
+
+    addRow(tr("Auto-flash on connect"), &m_swAutoFlash, m_autoFlash, &m_mobileOptAutoLbl);
+    addRow(tr("Reboot after flash"), &m_swRebootAfter, m_chkRebootAfter, &m_mobileOptRebootLbl);
+    return card;
+}
+
 QWidget* MainWindow::makeDevicesPanel()
 {
     m_groupDevices = new QGroupBox(tr("Connected Devices"), this);
@@ -679,10 +1171,24 @@ QWidget* MainWindow::makeDevicesPanel()
     m_devicesLayout->setAlignment(Qt::AlignTop);
     m_devicesLayout->setSpacing(2);
 
-    m_noDevicesLbl = new QLabel(tr("No connected devices"), container);
+    m_emptyState = new QWidget(container);
+    m_emptyState->setObjectName("emptyState");
+    m_emptyState->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
+    auto* emptyLay = new QVBoxLayout(m_emptyState);
+    emptyLay->setContentsMargins(16, 24, 16, 24);
+    emptyLay->setSpacing(0);
+    emptyLay->setAlignment(Qt::AlignCenter);
+
+    m_noDevicesLbl = new QLabel(tr("No connected devices"), m_emptyState);
+    m_noDevicesLbl->setObjectName("emptyTitle");
     m_noDevicesLbl->setAlignment(Qt::AlignCenter);
-    m_noDevicesLbl->setStyleSheet("color: gray; font-style: italic; padding: 20px;");
-    m_devicesLayout->addWidget(m_noDevicesLbl);
+    m_noDevicesLbl->setWordWrap(true);
+    // Wrapped labels need an explicit two-line minimum height: in a scroll
+    // container the layout otherwise measures one line and clips the glyphs.
+    m_noDevicesLbl->setMinimumHeight(m_noDevicesLbl->fontMetrics().lineSpacing() * 2 + 6);
+    emptyLay->addWidget(m_noDevicesLbl);
+
+    m_devicesLayout->addWidget(m_emptyState);
 
     container->setLayout(m_devicesLayout);
     scroll->setWidget(container);
@@ -702,10 +1208,14 @@ void MainWindow::openSettings()
     connect(dlg, &SettingsDialog::languageChanged, this, &MainWindow::applyLanguage);
     connect(dlg, &SettingsDialog::themeChanged,   this, [this](const QString& t) {
         MainWindow::applyTheme(t);
-        if (m_narrow && m_mobileScroll)
+        if (m_narrow && m_mobileScroll) {
             m_mobileScroll->setStyleSheet(buildMobileStyleSheet(g_tokens));
-        if (m_narrow && m_overlay)
+            m_mobileScroll->setPalette(mobilePalette(g_tokens));
+        }
+        if (m_narrow && m_overlay) {
             m_overlay->setStyleSheet(buildMobileStyleSheet(g_tokens));
+            m_overlay->setPalette(mobilePalette(g_tokens));
+        }
     });
     connect(dlg, &SettingsDialog::settingsSaved, this, [this]() {
         applySettings();
@@ -755,7 +1265,142 @@ void MainWindow::refreshPresetList(const QString& selectId)
 
 void MainWindow::updatePresetFilesLabel()
 {
-    m_presetFiles->setPreset(selectedPreset());
+    const FirmwarePreset* preset = selectedPreset();
+    m_presetFiles->setPreset(preset);
+    updateMobilePresetSummary();
+}
+
+void MainWindow::updateMobilePresetSummary()
+{
+    if (!m_mobilePresetRow || !m_mobilePresetName) return;
+    const FirmwarePreset* p = selectedPreset();
+    if (!p) {
+        static_cast<SheetElideLabel*>(m_mobilePresetName)->setFullText(tr("Select preset"));
+        m_mobilePresetRow->setAccessibleName(tr("Select preset"));
+    } else {
+        static_cast<SheetElideLabel*>(m_mobilePresetName)->setFullText(p->name);
+        m_mobilePresetRow->setAccessibleName(p->name);
+    }
+}
+
+void MainWindow::showPresetSheet()
+{
+    auto* panel = new QDialog(this);
+    panel->setWindowTitle(tr("Firmware Presets"));
+    panel->setProperty("bottomSheet", true);
+    panel->setObjectName("presetSheet");
+    auto* lay = new QVBoxLayout(panel);
+    lay->setContentsMargins(0, 0, 0, 0);
+    lay->setSpacing(12);
+
+    // Scrollable list container: the actions below stay pinned while a long
+    // preset list scrolls inside its own bounded container.
+    auto* listFrame = new QFrame(panel);
+    listFrame->setObjectName("presetListContainer");
+    auto* listFrameLay = new QVBoxLayout(listFrame);
+    listFrameLay->setContentsMargins(4, 4, 4, 4);
+    listFrameLay->setSpacing(0);
+
+    auto* scroll = new QScrollArea(listFrame);
+    scroll->setObjectName("presetListScroll");
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setWidgetResizable(true);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    scroll->viewport()->setAutoFillBackground(false);
+    auto* content = new QWidget(scroll);
+    content->setObjectName("presetListContent");
+    auto* listLay = new QVBoxLayout(content);
+    listLay->setContentsMargins(0, 0, 0, 0);
+    listLay->setSpacing(0);
+
+    const QString currentId = m_presetCombo->currentData().toString();
+    if (m_presets.isEmpty()) {
+        auto* empty = new QLabel(tr("No presets yet"), content);
+        empty->setAlignment(Qt::AlignCenter);
+        empty->setMinimumHeight(72);
+        listLay->addWidget(empty);
+    }
+    QWidget* selectedRow = nullptr;
+    for (int i = 0; i < m_presets.size(); ++i) {
+        const auto& p = m_presets.at(i);
+        const bool selected = p.id == currentId;
+        auto* row = new QPushButton(content);
+        if (selected) selectedRow = row;
+        row->setObjectName("sheetItem");
+        row->setCheckable(true);
+        row->setChecked(selected);
+        row->setCursor(Qt::PointingHandCursor);
+        auto* rowLay = new QHBoxLayout(row);
+        rowLay->setContentsMargins(16, 0, 16, 0);
+        rowLay->setSpacing(10);
+        auto* nameLbl = new SheetElideLabel(p.name, row);
+        nameLbl->setObjectName("sheetItemName");
+        nameLbl->setAttribute(Qt::WA_TransparentForMouseEvents, true);
+        nameLbl->setMinimumWidth(0);
+        nameLbl->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        rowLay->addWidget(nameLbl, 1);
+        if (selected) {
+            auto* check = new QLabel(QStringLiteral("\u2713"), row);
+            check->setObjectName("sheetItemCheck");
+            check->setAttribute(Qt::WA_TransparentForMouseEvents, true);
+            rowLay->addWidget(check, 0, Qt::AlignVCenter);
+        }
+        row->setAccessibleName(p.name);
+        listLay->addWidget(row);
+        connect(row, &QPushButton::clicked, this, [this, i]() {
+            QTimer::singleShot(0, this, [this, i]() {
+                m_overlay->close();
+                if (i >= 0 && i < m_presetCombo->count())
+                    m_presetCombo->setCurrentIndex(i);
+            });
+        });
+    }
+    listLay->addStretch(1);
+    scroll->setWidget(content);
+    listFrameLay->addWidget(scroll);
+    if (selectedRow) {
+        QTimer::singleShot(0, this, [scroll, selectedRow]() {
+            scroll->ensureWidgetVisible(selectedRow, 0, 80);
+        });
+    }
+
+    const int rows = qMax(1, m_presets.size());
+    // Leave room for the sheet chrome and pinned actions so the overlay's
+    // outer scroll area never scrolls (only the preset list inside does).
+    const int maxListH = qMax(56, int(height() * 0.5) - 250);
+    const int listH = qBound(64, rows * 56 + 8, maxListH);
+    listFrame->setFixedHeight(listH);
+    scroll->setFixedHeight(listH - 8);
+    lay->addWidget(listFrame);
+
+    auto* actions = new QHBoxLayout;
+    actions->setSpacing(8);
+    const bool has = selectedPreset() != nullptr;
+    auto* btnEdit = new QPushButton(tr("Edit"), panel);
+    btnEdit->setObjectName("sheetSecondary");
+    btnEdit->setEnabled(has);
+    auto* btnDelete = new QPushButton(tr("Delete"), panel);
+    btnDelete->setObjectName("dangerButton");
+    btnDelete->setEnabled(has);
+    actions->addWidget(btnEdit, 1);
+    actions->addWidget(btnDelete, 1);
+    lay->addLayout(actions);
+    connect(btnEdit, &QPushButton::clicked, this, [this]() {
+        QTimer::singleShot(0, this, [this]() { m_overlay->close(); editPreset(); });
+    });
+    connect(btnDelete, &QPushButton::clicked, this, [this]() {
+        QTimer::singleShot(0, this, [this]() { m_overlay->close(); deletePreset(); });
+    });
+
+    auto* btnAdd = new QPushButton(tr("Add"), panel);
+    btnAdd->setObjectName("sheetPrimary");
+    lay->addWidget(btnAdd);
+    connect(btnAdd, &QPushButton::clicked, this, [this]() {
+        QTimer::singleShot(0, this, [this]() { m_overlay->close(); addPreset(); });
+    });
+
+    panel->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+    m_overlay->open(panel, true, true);
 }
 
 void MainWindow::addPreset()
@@ -824,11 +1469,12 @@ FirmwarePreset* MainWindow::selectedPreset()
 
 void MainWindow::addDeviceWidget(const UsbDevice& dev)
 {
-    m_noDevicesLbl->setVisible(false);
+    setEmptyStateVisible(false);
 
     auto* w = new DeviceItemWidget(dev, this);
     m_deviceWidgets[dev.busId] = w;
     m_devicesLayout->addWidget(w);
+    updateDeviceItemBorders();
     QTimer::singleShot(0, this, [this]() { updateDevicesScrollHeight(); });
 
     connect(w, &DeviceItemWidget::flashRequested, this, [this, w](){
@@ -894,27 +1540,41 @@ void MainWindow::onDeviceDisconnected(QString busId)
     m_deviceWidgets.remove(busId);
     m_devicesLayout->removeWidget(w);
     w->deleteLater();
+    updateDeviceItemBorders();
 
     if (m_deviceWidgets.isEmpty())
-        m_noDevicesLbl->setVisible(true);
+        setEmptyStateVisible(true);
     QTimer::singleShot(0, this, [this]() { updateDevicesScrollHeight(); });
 }
 
 void MainWindow::onMonitoringUnavailable(QString reason)
 {
     m_noDevicesLbl->setText(tr("USB monitoring unavailable.\n%1").arg(reason));
-    m_noDevicesLbl->setVisible(true);
+    m_emptyState->setVisible(true);
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
 
 void MainWindow::flashDevice(DeviceItemWidget* widget, const FirmwarePreset& preset)
 {
+#ifdef Q_OS_ANDROID
+    // libuuu keeps global state (one notify callback, global USB filters) and
+    // has no way to abort an active transfer, so Android flashes one board at
+    // a time.
+    for (auto* w : std::as_const(m_deviceWidgets)) {
+        if (w != widget && w->isFlashing()) {
+            Modal::info(tr("Flashing in progress"),
+                tr("Wait for the current flash to finish — on Android only one board is flashed at a time."));
+            return;
+        }
+    }
+#else
     if (m_helperPath.isEmpty() || !QFileInfo::exists(m_helperPath)) {
         Modal::warning(tr("Helper not found"),
             tr("The bundled uuu-helper executable is missing."));
         return;
     }
+#endif
 
     if (!preset.isValid()) {
         Modal::warning(tr("Invalid preset"),
@@ -943,7 +1603,9 @@ bool MainWindow::promptPassword(bool incorrect)
 
 void MainWindow::onDevicePermissionError(DeviceItemWidget* widget)
 {
-#ifdef Q_OS_WIN
+#ifdef Q_OS_ANDROID
+    widget->abortFlash(tr("Cannot access the USB device. Replug it and allow USB access for this app."));
+#elif defined(Q_OS_WIN)
     widget->abortFlash(tr("Cannot access the device. Install the WinUSB driver (e.g. via Zadig)."));
 #else
     // Already ran as root and still denied — a password won't help.
@@ -1098,6 +1760,7 @@ void MainWindow::loadSettings()
         if (sizes.size() != 2 || sizes[0] < 180 || sizes[1] < 320)
             m_splitter->setSizes({295, 835});
     }
+#ifndef Q_OS_ANDROID
     bool geometryRestored = false;
     if (s.contains("geometry"))
         geometryRestored = restoreGeometry(s.value("geometry").toByteArray());
@@ -1108,6 +1771,7 @@ void MainWindow::loadSettings()
         resize(qMin(1280, int(avail.width() * 0.85)),
                qMin(820,  int(avail.height() * 0.85)));
     }
+#endif
 
     QByteArray presetsJson = s.value("presets").toByteArray();
     if (!presetsJson.isEmpty()) {
@@ -1125,7 +1789,9 @@ void MainWindow::saveSettings()
     s.setValue("autoFlash",        m_autoFlash->isChecked());
     s.setValue("rebootAfterFlash", m_chkRebootAfter->isChecked());
     s.setValue("splitterState",    m_splitter->saveState());
+#ifndef Q_OS_ANDROID
     s.setValue("geometry",         saveGeometry());
+#endif
     s.setValue("selectedPresetId", m_presetCombo->currentData().toString());
 
     QJsonArray arr;

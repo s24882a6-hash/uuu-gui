@@ -3,6 +3,7 @@
 #include "flashworker.h"
 #include "logdialog.h"
 #include <QDateTime>
+#include <QApplication>
 #include <QDir>
 #include <QEvent>
 #include <QHBoxLayout>
@@ -20,6 +21,12 @@ class ElidedLabel : public QLabel
 public:
     explicit ElidedLabel(const QString& text, QWidget* parent = nullptr)
         : QLabel(text, parent), m_full(text) {}
+
+    void setElideMode(Qt::TextElideMode mode)
+    {
+        m_mode = mode;
+        updateElided();
+    }
 
     QSize minimumSizeHint() const override
     {
@@ -46,12 +53,13 @@ protected:
 private:
     void updateElided()
     {
-        const QString t = fontMetrics().elidedText(m_full, Qt::ElideRight, width());
+        const QString t = fontMetrics().elidedText(m_full, m_mode, width());
         if (text() != t)
             QLabel::setText(t);
     }
 
     QString m_full;
+    Qt::TextElideMode m_mode = Qt::ElideRight;
 };
 
 DeviceItemWidget::DeviceItemWidget(const UsbDevice& device, QWidget* parent)
@@ -59,19 +67,24 @@ DeviceItemWidget::DeviceItemWidget(const UsbDevice& device, QWidget* parent)
     , m_device(device)
 {
     setAutoFillBackground(false);
+    // Needed so the stylesheet background (mobile card) is painted on this
+    // custom QWidget subclass.
+    setAttribute(Qt::WA_StyledBackground, true);
 
     m_check = new QCheckBox(this);
     m_check->setChecked(true);
+    m_check->setVisible(false); // selection checkbox is desktop-only
 
     // Device icon placeholder + name
     m_lblName = new ElidedLabel(device.displayName(), this);
+    m_lblName->setObjectName("deviceName");
     m_lblName->setMinimumWidth(0);
 
     // Physical USB socket, e.g. "USB 1-2.4" — stable across re-enumeration
     const QString port = device.portLabel();
     if (!port.isEmpty()) {
         m_lblPort = new QLabel(tr("USB %1").arg(port), this);
-        m_lblPort->setStyleSheet("color: gray; font-size: 11px;");
+        m_lblPort->setObjectName("devicePort");
         m_lblPort->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
         m_lblPort->setToolTip(device.tooltip());
         m_lblPort->setMinimumWidth(60);
@@ -80,10 +93,11 @@ DeviceItemWidget::DeviceItemWidget(const UsbDevice& device, QWidget* parent)
         setToolTip(device.tooltip());
 
     m_lblStatus = new QLabel(tr("Idle"), this);
+    m_lblStatus->setObjectName("deviceStatus");
 
     m_lblPhase = new QLabel(this);
+    m_lblPhase->setObjectName("devicePhase");
     m_lblPhase->setAlignment(Qt::AlignCenter);
-    m_lblPhase->setStyleSheet("color: gray; font-size: 10px;");
     m_lblPhase->setVisible(false);
 
     m_bar = new ProgressBar(this);
@@ -93,14 +107,16 @@ DeviceItemWidget::DeviceItemWidget(const UsbDevice& device, QWidget* parent)
     m_bar->setMinimumWidth(100);
 
     m_lblPct = new QLabel("0%", this);
+    m_lblPct->setObjectName("devicePct");
     m_lblPct->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     m_lblPct->setFixedWidth(38);
 
     m_btnFlash = new QPushButton(tr("Flash"), this);
+    m_btnFlash->setObjectName("primaryButton");
     m_btnLog   = new QPushButton(tr("Logs"), this);
+    m_btnLog->setObjectName("tonalButton");
 
     setObjectName("deviceItem");
-    setStyleSheet("#deviceItem { background: transparent; border-bottom: 1px solid palette(mid); }");
 
     rebuildLayout(false);
 
@@ -129,6 +145,7 @@ void DeviceItemWidget::rebuildLayout(bool compact)
     m_lblStatus->setMaximumWidth(QWIDGETSIZE_MAX);
     m_lblPhase->setFixedWidth(30);
     m_bar->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    m_bar->setFixedHeight(12);
     for (QPushButton* b : {m_btnFlash, m_btnLog}) {
         b->setMinimumWidth(0);
         b->setMaximumWidth(QWIDGETSIZE_MAX);
@@ -137,6 +154,9 @@ void DeviceItemWidget::rebuildLayout(bool compact)
     }
 
     if (!compact) {
+        static_cast<ElidedLabel*>(m_lblName)->setElideMode(Qt::ElideRight);
+        m_check->setVisible(true);
+        updateContainerStyle();
         auto* row = new QHBoxLayout(this);
         row->setContentsMargins(6, 4, 6, 4);
         row->setSpacing(8);
@@ -146,6 +166,7 @@ void DeviceItemWidget::rebuildLayout(bool compact)
         // Physical USB socket, e.g. "USB 1-2.4" — stable across re-enumeration
         if (m_lblPort) {
             m_lblPort->setMinimumWidth(60);
+            m_lblPort->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
             row->addWidget(m_lblPort);
         }
         m_lblStatus->setFixedWidth(80);
@@ -160,19 +181,21 @@ void DeviceItemWidget::rebuildLayout(bool compact)
         return;
     }
 
+    m_check->setVisible(false);
+    // Keep both ends of the serial number visible on narrow cards.
+    static_cast<ElidedLabel*>(m_lblName)->setElideMode(Qt::ElideMiddle);
+    updateContainerStyle();
+
     auto* col = new QVBoxLayout(this);
-    col->setContentsMargins(8, 8, 8, 8);
+    col->setContentsMargins(16, 16, 16, 16);
     col->setSpacing(6);
 
-    auto* top = new QHBoxLayout;
-    top->setSpacing(8);
-    top->addWidget(m_check);
-    top->addWidget(m_lblName, 1);
+    col->addWidget(m_lblName);
     if (m_lblPort) {
         m_lblPort->setMinimumWidth(0);
-        top->addWidget(m_lblPort);
+        m_lblPort->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+        col->addWidget(m_lblPort);
     }
-    col->addLayout(top);
 
     auto* mid = new QHBoxLayout;
     mid->setSpacing(8);
@@ -182,17 +205,45 @@ void DeviceItemWidget::rebuildLayout(bool compact)
     mid->addWidget(m_lblPct);
     col->addLayout(mid);
 
+    m_bar->setFixedHeight(4);
     col->addWidget(m_bar);
 
     auto* actions = new QHBoxLayout;
     actions->setSpacing(8);
     for (QPushButton* b : {m_btnFlash, m_btnLog}) {
-        b->setMinimumHeight(44);
+        b->setMinimumHeight(48);
+        b->setMaximumHeight(48);
         b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     }
-    actions->addWidget(m_btnFlash);
+    m_btnLog->setFixedWidth(96);
+    actions->addWidget(m_btnFlash, 1);
     actions->addWidget(m_btnLog);
     col->addLayout(actions);
+}
+
+void DeviceItemWidget::setLastInList(bool last)
+{
+    if (m_lastInList == last) return;
+    m_lastInList = last;
+    updateContainerStyle();
+}
+
+void DeviceItemWidget::updateContainerStyle()
+{
+    if (m_compact) {
+        // Mobile M3 surface color is published by MainWindow; labels must stay
+        // transparent so the card surface shows through.
+        const QString card = qApp->property("mobileCardColor").toString();
+        const QString cardColor = card.isEmpty()
+            ? palette().color(QPalette::AlternateBase).name() : card;
+        setStyleSheet(QString("#deviceItem { background: %1; border: none; border-radius: 12px; }"
+                              "#deviceItem QLabel { background: transparent; }")
+                          .arg(cardColor));
+        return;
+    }
+    setStyleSheet(m_lastInList
+        ? "#deviceItem { background: transparent; border-bottom: none; }"
+        : "#deviceItem { background: transparent; border-bottom: 1px solid palette(mid); }");
 }
 
 void DeviceItemWidget::resizeEvent(QResizeEvent* event)
