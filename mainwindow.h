@@ -43,7 +43,6 @@ private slots:
     void onMonitoringUnavailable(QString reason);
 
     // Flash
-    void flashSelected();
     void flashDevice(DeviceItemWidget* widget, const FirmwarePreset& preset);
     void onDevicePermissionError(DeviceItemWidget* widget);
     void onDeviceAuthFailed(DeviceItemWidget* widget);
@@ -56,7 +55,6 @@ private:
     void setupUi();
     QWidget* makePresetsPanel();
     QWidget* makeDevicesPanel();
-    QWidget* makeBottomBar();
 
     // --- Persistence ---
     void loadSettings();
@@ -111,6 +109,4 @@ private:
     QPushButton* m_btnSettings      = nullptr;
     QCheckBox*   m_autoFlash        = nullptr;
     QCheckBox*   m_chkRebootAfter   = nullptr;
-    QPushButton* m_btnFlashSel      = nullptr;
-    QLabel*      m_statusBar        = nullptr;
 };

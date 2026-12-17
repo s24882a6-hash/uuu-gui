@@ -27,7 +27,6 @@
 #include <QSettings>
 #include <QSplitter>
 
-#include <QStatusBar>
 #include <QVBoxLayout>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -101,7 +100,6 @@ void MainWindow::retranslateUi()
     m_btnSettings->setText(tr("Settings"));
     m_autoFlash->setText(tr("Auto-flash on connect"));
     m_chkRebootAfter->setText(tr("Reboot after flash"));
-    m_btnFlashSel->setText(tr("Flash Checked Devices"));
 }
 
 void MainWindow::applyLanguage(const QString& lang)
@@ -215,11 +213,6 @@ void MainWindow::setupUi()
     m_splitter->setStretchFactor(1, 1);
     m_splitter->setSizes({220, 680});
     root->addWidget(m_splitter, 1);
-
-    root->addWidget(makeBottomBar());
-
-    m_statusBar = new QLabel(this);
-    statusBar()->addWidget(m_statusBar, 1);
 }
 
 QWidget* MainWindow::makePresetsPanel()
@@ -254,7 +247,11 @@ QWidget* MainWindow::makePresetsPanel()
     layout->addWidget(m_autoFlash);
     layout->addWidget(m_chkRebootAfter);
 
+    m_btnSettings = new QPushButton(tr("Settings"), group);
+    layout->addWidget(m_btnSettings);
+
     connect(m_btnAdd,    &QPushButton::clicked, this, &MainWindow::addPreset);
+    connect(m_btnSettings, &QPushButton::clicked, this, &MainWindow::openSettings);
     connect(m_btnEdit,   &QPushButton::clicked, this, &MainWindow::editPreset);
     connect(m_btnDelete, &QPushButton::clicked, this, &MainWindow::deletePreset);
     connect(m_presetCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
@@ -277,8 +274,18 @@ QWidget* MainWindow::makeDevicesPanel()
     auto* layout   = new QVBoxLayout(group);
 
     auto* scroll     = new QScrollArea(group);
+    // Flat look: no inset frame and no own background — the device list sits
+    // directly on the group box background, without a nested container.
+    scroll->setFrameShape(QFrame::NoFrame);
+    // Scope the transparent rule to the scroll area and its content widget —
+    // a bare stylesheet on the container would cascade to the row buttons.
+    scroll->setStyleSheet("QScrollArea { background: transparent; border: none; }"
+                          " QScrollArea > QWidget > QWidget { background: transparent; border: none; }");
+    scroll->viewport()->setAutoFillBackground(false);
     auto* container  = new QWidget(scroll);
+    container->setAutoFillBackground(false);
     m_devicesLayout  = new QVBoxLayout(container);
+    m_devicesLayout->setContentsMargins(0, 0, 0, 0);
     m_devicesLayout->setAlignment(Qt::AlignTop);
     m_devicesLayout->setSpacing(2);
 
@@ -294,28 +301,6 @@ QWidget* MainWindow::makeDevicesPanel()
     layout->addWidget(scroll);
 
     return group;
-}
-
-QWidget* MainWindow::makeBottomBar()
-{
-    auto* bar    = new QWidget(this);
-    auto* layout = new QHBoxLayout(bar);
-    layout->setContentsMargins(0, 0, 0, 0);
-
-    m_btnSettings = new QPushButton(tr("Settings"), bar);
-    m_btnSettings->setFixedWidth(90);
-    layout->addWidget(m_btnSettings);
-
-    layout->addStretch();
-
-    m_btnFlashSel = new QPushButton(tr("Flash Checked Devices"), bar);
-    m_btnFlashSel->setFixedWidth(180);
-    layout->addWidget(m_btnFlashSel);
-
-    connect(m_btnSettings, &QPushButton::clicked,  this, &MainWindow::openSettings);
-    connect(m_btnFlashSel, &QPushButton::clicked,  this, &MainWindow::flashSelected);
-
-    return bar;
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -340,12 +325,8 @@ void MainWindow::applySettings()
 {
     if (m_helperPath.isEmpty() || !QFileInfo::exists(m_helperPath)) {
         // No bundled helper — DeviceMonitor will fall back to libusb if available.
-        m_statusBar->setText(tr("Built-in uuu-helper not found — limited functionality."));
-        m_statusBar->setStyleSheet("color: red;");
         m_monitor->setHelperPath({});
     } else {
-        m_statusBar->setText(tr("Using built-in libuuu engine"));
-        m_statusBar->setStyleSheet("color: green;");
         m_monitor->setHelperPath(m_helperPath);
     }
 }
@@ -471,7 +452,6 @@ void MainWindow::onDeviceConnected(UsbDevice dev)
         existing->deleteLater();
     }
     addDeviceWidget(dev);
-    m_statusBar->setText(tr("Device connected: %1").arg(dev.displayName()));
 
     if (m_autoFlash->isChecked()) {
         FirmwarePreset* p = selectedPreset();
@@ -491,13 +471,10 @@ void MainWindow::onDeviceDisconnected(QString busId)
     // between phases. isFlashing() alone is not enough: the worker finishes
     // slightly before the USB disconnect event arrives on the main thread,
     // hence the short post-flash grace period.
-    if (w->isFlashing() || w->recentlyFinishedFlash()) {
-        m_statusBar->setText(tr("Device rebooting: %1").arg(w->device().displayName()));
+    if (w->isFlashing() || w->recentlyFinishedFlash())
         return;
-    }
 
     m_deviceWidgets.remove(busId);
-    m_statusBar->setText(tr("Device disconnected: %1").arg(w->device().displayName()));
     m_devicesLayout->removeWidget(w);
     w->deleteLater();
 
@@ -509,8 +486,6 @@ void MainWindow::onMonitoringUnavailable(QString reason)
 {
     m_noDevicesLbl->setText(tr("USB monitoring unavailable.\n%1").arg(reason));
     m_noDevicesLbl->setVisible(true);
-    m_statusBar->setText(tr("USB monitoring unavailable — install libusb and rebuild."));
-    m_statusBar->setStyleSheet("color: orange;");
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -606,10 +581,8 @@ bool MainWindow::installUdevRule()
     if (proc.state() != QProcess::NotRunning)
         loop.exec();
 
-    if (proc.exitStatus() == QProcess::NormalExit && proc.exitCode() == 0) {
-        m_statusBar->setText(tr("udev rule installed — flashing no longer needs a password."));
+    if (proc.exitStatus() == QProcess::NormalExit && proc.exitCode() == 0)
         return true;
-    }
     QMessageBox::warning(this, tr("udev rule"),
         tr("Failed to install the udev rule — falling back to sudo.\n%1")
             .arg(QString::fromUtf8(proc.readAllStandardError()).trimmed()));
@@ -693,36 +666,6 @@ void MainWindow::requestElevation(DeviceItemWidget* widget, bool passwordWasWron
         for (auto* w : pending) w->retryFlash(m_sessionPassword);
         break;
     }
-}
-
-void MainWindow::flashSelected()
-{
-    FirmwarePreset* p = selectedPreset();
-    if (!p) {
-        QMessageBox::information(this, tr("No preset"),
-            tr("Select a firmware preset first."));
-        return;
-    }
-
-    if (m_helperPath.isEmpty() || !QFileInfo::exists(m_helperPath)) {
-        QMessageBox::warning(this, tr("Helper not found"),
-            tr("The bundled uuu-helper executable is missing."));
-        return;
-    }
-
-    bool any = false;
-    for (int i = 0; i < m_devicesLayout->count(); ++i) {
-        auto* item = m_devicesLayout->itemAt(i);
-        if (!item || !item->widget()) continue;
-        auto* w = qobject_cast<DeviceItemWidget*>(item->widget());
-        if (!w || !w->isChecked() || w->isFlashing()) continue;
-        flashDevice(w, *p);
-        any = true;
-    }
-
-    if (!any)
-        QMessageBox::information(this, tr("Nothing to flash"),
-            tr("Check at least one device in the list."));
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
